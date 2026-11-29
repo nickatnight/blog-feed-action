@@ -1,0 +1,122 @@
+name: 'Blog Feed Action'
+author: 'nickatnight'
+description: 'Show your latest blog posts (or any RSS/Atom feed) in your README. Input-compatible with blog-post-workflow.'
+
+inputs:
+  feed_list:
+    description: 'Comma separated list of RSS/Atom feed URLs'
+    required: true
+  feed_names:
+    description: 'Comma separated feed names, by position, for $feedName in the template'
+    default: ''
+  readme_path:
+    description: 'Comma separated paths of the files to update'
+    default: './README.md'
+  max_post_count:
+    description: 'Maximum number of posts shown, all feeds combined'
+    default: '5'
+  gh_token:
+    description: 'Token used to push the commit'
+    default: ${{ github.token }}
+  template:
+    description: 'Template for each post. Variables: $title $url $description $date $counter $feedName $categories $newline $randomEmoji(...) $emojiKey(...) and custom tags. "default" renders "- [$title]($url)"'
+    default: 'default'
+  categories_template:
+    description: 'Template for each category in $categories, using $category. "default" joins with ", "'
+    default: 'default'
+  date_format:
+    description: 'dateformat mask used for $date'
+    default: 'UTC:ddd mmm dd yyyy h:MM TT'
+  comment_tag_name:
+    description: 'Name in the README comment tags, so several instances can share one file'
+    default: 'BLOG-POST-LIST'
+  tag_post_pre_newline:
+    description: 'Adds a newline after the start tag and before the end tag'
+    default: 'false'
+  disable_sort:
+    description: 'Keep feed order instead of sorting by publish date'
+    default: 'false'
+  sort_order:
+    description: '"desc" (newest first) or "asc". Only used when sorting'
+    default: 'desc'
+  reverse_order:
+    description: 'Reverse feed order. Only used when disable_sort is true'
+    default: 'false'
+  filter_comments:
+    description: 'Skip comment items from these platforms, as platform/title prefix/'
+    default: 'stackoverflow/Comment by $author/,stackexchange/Comment by $author/'
+  filter_dates:
+    description: 'Only keep posts from daysAgo/N/, currentMonth or currentYear'
+    default: ''
+  remove_duplicates:
+    description: 'Drop posts whose title or description repeats an earlier post, across all feeds'
+    default: 'false'
+  custom_tags:
+    description: 'Extra feed fields for the template, as name/feedField/, comma separated'
+    default: ''
+  title_max_length:
+    description: 'Truncate titles to this many characters'
+    default: ''
+  description_max_length:
+    description: 'Truncate descriptions to this many characters'
+    default: ''
+  item_exec:
+    description: 'JavaScript run per post with `post`, `customTags` and `item` in scope. Set post = null to drop it'
+    default: ''
+  disable_html_encoding:
+    description: 'Do not HTML-encode post fields'
+    default: 'false'
+  disable_item_validation:
+    description: 'Allow items without a link or publish date'
+    default: 'false'
+  skip_items_without_title:
+    description: 'Drop items without a title instead of making one up from the link'
+    default: 'false'
+  rand_seed:
+    description: 'Seed for $randomEmoji. Defaults to the repository name'
+    default: ''
+  user_agent:
+    description: 'User-Agent header sent to feed servers'
+    default: 'rss-parser'
+  accept_header:
+    description: 'Accept header sent to feed servers'
+    default: 'application/rss+xml'
+  retry_count:
+    description: 'Retries per feed after a failed fetch'
+    default: '0'
+  retry_wait_time:
+    description: 'Seconds between retries'
+    default: '1'
+  output_only:
+    description: 'Do not touch the README. Set the `results` output instead'
+    default: 'false'
+  skip_commit:
+    description: 'Update the files but do not commit or push'
+    default: 'false'
+  commit_message:
+    description: 'Commit message'
+    default: 'Updated with the latest blog posts'
+  committer_username:
+    description: 'Commit author name'
+    default: 'blog-post-bot'
+  committer_email:
+    description: 'Commit author email'
+    default: 'blog-post-bot@example.com'
+  enable_keepalive:
+    description: 'Make an empty commit after 50 quiet days so GitHub does not pause the scheduled workflow'
+    default: 'true'
+  dummy_commit_message:
+    description: 'Message for the keepalive commit'
+    default: 'Keepalive: no new posts, keeping scheduled workflows enabled'
+
+outputs:
+  results:
+    description: 'JSON array of the selected posts (set when output_only is true)'
+
+runs:
+  using: node24
+  main: dist/index.cjs
+
+branding:
+  icon: rss
+  color: orange

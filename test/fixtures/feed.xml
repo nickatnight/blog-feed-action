@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Fixture blog</title>
+    <link>https://blog.example.com</link>
+    <item>
+      <title>Older post</title>
+      <link>https://blog.example.com/older</link>
+      <pubDate>Wed, 01 Oct 2026 10:00:00 GMT</pubDate>
+      <description>Old news</description>
+      <category>notes</category>
+    </item>
+    <item>
+      <title>Newer post</title>
+      <link>https://blog.example.com/newer</link>
+      <pubDate>Fri, 20 Nov 2026 10:00:00 GMT</pubDate>
+      <description>Fresh news</description>
+      <category>js</category>
+      <category domain="https://blog.example.com/tags">ts</category>
+      <readTime>4 min</readTime>
+    </item>
+    <item>
+      <title>Comment by Nick on Some question</title>
+      <link>https://math.stackexchange.com/questions/1#comment2</link>
+      <dc:creator>Nick</dc:creator>
+      <pubDate>Sat, 21 Nov 2026 10:00:00 GMT</pubDate>
+      <description>a comment</description>
+    </item>
+  </channel>
+</rss>

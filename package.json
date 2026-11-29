@@ -1,0 +1,29 @@
+{
+  "name": "blog-feed-action",
+  "version": "0.1.0",
+  "description": "GitHub Action: show your latest blog posts in your README",
+  "private": true,
+  "packageManager": "pnpm@12.16.1",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/index.cjs",
+    "typecheck": "tsc",
+    "test": "node --test \"test/*.test.ts\"",
+    "coverage": "node --test --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@actions/core": "^3.0.1",
+    "dateformat": "^5.0.5",
+    "rss-parser": "^3.13.0"
+  },
+  "devDependencies": {
+    "@types/dateformat": "^5.0.3",
+    "@types/node": "^24.19.4",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
