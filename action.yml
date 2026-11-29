@@ -1,4 +1,4 @@
-name: 'Blog Feed Action'
+name: 'RSS README Action'
 author: 'nickatnight'
 description: 'Show your latest blog posts (or any RSS/Atom feed) in your README. Input-compatible with blog-post-workflow.'
 

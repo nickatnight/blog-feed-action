@@ -1,10 +1,10 @@
-# blog-feed-action
+# rss-readme-action
 
 <p align="center">
-  <a href="https://github.com/nickatnight/blog-feed-action/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/nickatnight/blog-feed-action/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://codecov.io/gh/nickatnight/blog-feed-action"><img alt="Coverage" src="https://codecov.io/gh/nickatnight/blog-feed-action/graph/badge.svg"></a>
-  <a href="https://github.com/nickatnight/blog-feed-action/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nickatnight/blog-feed-action"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/nickatnight/blog-feed-action"></a>
+  <a href="https://github.com/nickatnight/rss-readme-action/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/nickatnight/rss-readme-action/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://codecov.io/gh/nickatnight/rss-readme-action"><img alt="Coverage" src="https://codecov.io/gh/nickatnight/rss-readme-action/graph/badge.svg"></a>
+  <a href="https://github.com/nickatnight/rss-readme-action/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/nickatnight/rss-readme-action"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/nickatnight/rss-readme-action"></a>
 </p>
 
 A GitHub Action that puts your latest blog posts (any RSS or Atom feed) in your README.
@@ -13,7 +13,7 @@ A GitHub Action that puts your latest blog posts (any RSS or Atom feed) in your 
 
 This project took its inspiration from [blog-post-workflow](https://github.com/gautamkrishnar/blog-post-workflow) and takes the same inputs, so you can switch by changing one `uses:` line. It is an independent, MIT-licensed rewrite that shares no code with that project.
 
-The architecture differences and bug fixes are listed in [#1](https://github.com/nickatnight/blog-feed-action/issues/1).
+The architecture differences and bug fixes are listed in [#1](https://github.com/nickatnight/rss-readme-action/issues/1).
 
 ## Usage
 
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: nickatnight/blog-feed-action@v1
+      - uses: nickatnight/rss-readme-action@v1
         with:
           feed_list: 'https://example.com/rss.xml'
 ```
