@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
+import Parser from 'rss-parser';
 import { type FeedItem, feedPosts, type Post, selectPosts, toPost, truncate } from '../src/posts.ts';
+import { renderList, replaceSection } from '../src/render.ts';
 import { config } from './helpers.ts';
+
+const parse = async (xml: string) => (await new Parser<object, FeedItem>().parseString(xml)).items;
 
 const item = (extra: Partial<FeedItem> = {}): FeedItem => ({
 	title: 'Hello',
@@ -22,6 +27,7 @@ test('missing titles get a fallback, or are dropped on request', () => {
 	assert.equal(toPost(item({ title: '' }), config({ skip_items_without_title: 'true' })), null);
 	const noValidation = config({ skip_items_without_title: 'true', disable_item_validation: 'true' });
 	assert.equal(toPost(item({ title: '' }), noValidation), null);
+	assert.equal(toPost(item({ title: '' }), config({ disable_item_validation: 'true' }))?.title, '[No Title] - hello');
 });
 
 test('text fields and categories are HTML-encoded, the url is not', () => {
@@ -84,4 +90,63 @@ test('selectPosts sorts newest first with undated posts last, then caps', () => 
 test('remove_duplicates works across feeds', () => {
 	const posts = [post('same', '2026-01-01'), post('other', '2026-01-02'), post('same', '2026-01-03')];
 	assert.equal(selectPosts(posts, config({ remove_duplicates: 'true' })).length, 2);
+});
+
+test('a feed link cannot end the markdown link or forge the README markers', () => {
+	const cfg = config();
+	const links = [
+		'https://x.dev/a?<!-- BLOG-POST-LIST:END -->',
+		'https://x.dev/a_(b)\n# Injected heading',
+		'/relative (x) <!-- BLOG-POST-LIST:END -->',
+	];
+	const posts = feedPosts(links.map((link) => item({ link })), '', cfg);
+	for (const p of posts) assert.doesNotMatch(p.url, /[\s()<>]/);
+	assert.equal(toPost(item({ link: 'https://x.dev/a_(b)' }), cfg)?.url, 'https://x.dev/a_%28b%29');
+	assert.equal(toPost(item({ link: '/posts/(x) y' }), cfg)?.url, '/posts/%28x%29%20y');
+
+	const readme = '<!-- BLOG-POST-LIST:START -->\n<!-- BLOG-POST-LIST:END -->\n';
+	const once = replaceSection(readme, renderList(posts, cfg), cfg);
+	assert.equal(replaceSection(once, renderList(posts, cfg), cfg), once);
+});
+
+test('items dated only with dc:date are kept, dated and filtered by that date', async () => {
+	const items = await parse(fs.readFileSync(new URL('fixtures/dc-date.xml', import.meta.url), 'utf8'));
+	const cfg = config({ filter_dates: 'daysAgo/30/' });
+	const [post] = feedPosts(items, '', cfg, new Date('2026-11-28T00:00:00Z'));
+	assert.deepEqual(post.date, new Date('2026-11-20T10:00:00Z'));
+	assert.deepEqual(feedPosts(items, '', cfg, new Date('2027-06-01T00:00:00Z')), []);
+});
+
+test('Atom entries with only a summary use it as the description', async () => {
+	const items = await parse(
+		'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><entry><title>Post</title><link href="https://a.dev/p"/><updated>2026-11-20T10:00:00Z</updated><summary>Short summary</summary></entry></feed>',
+	);
+	assert.equal(feedPosts(items, '', config())[0].description, 'Short summary');
+});
+
+test('date filters keep posts whose date is missing or unreadable', () => {
+	const now = new Date('2026-11-28T00:00:00Z');
+	const items = [item({ title: 'unreadable', pubDate: 'not a date' }), item({ title: 'missing', pubDate: undefined })];
+	for (const filter_dates of ['daysAgo/30/', 'currentMonth', 'currentYear']) {
+		const posts = feedPosts(items, '', config({ filter_dates, disable_sort: 'true' }), now);
+		assert.deepEqual(
+			posts.map((p) => p.title),
+			['unreadable', 'missing'],
+			filter_dates,
+		);
+	}
+});
+
+test('remove_duplicates keeps the newest copy, whatever the order', () => {
+	const posts = [post('same', '2026-01-01'), post('other', '2026-01-02'), post('same', '2026-01-03')];
+	const orders: Record<string, string>[] = [
+		{},
+		{ sort_order: 'asc' },
+		{ disable_sort: 'true' },
+		{ disable_sort: 'true', reverse_order: 'true' },
+	];
+	for (const order of orders) {
+		const kept = selectPosts(posts, config({ remove_duplicates: 'true', ...order })).find((p) => p.title === 'same');
+		assert.deepEqual(kept?.date, new Date('2026-01-03'), JSON.stringify(order));
+	}
 });

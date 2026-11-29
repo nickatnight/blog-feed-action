@@ -10731,7 +10731,7 @@ var require_mock_utils = __commonJS({
       }
       return true;
     }
-    function safeUrl(path2) {
+    function safeUrl2(path2) {
       if (typeof path2 !== "string") {
         return path2;
       }
@@ -10765,8 +10765,8 @@ var require_mock_utils = __commonJS({
     }
     function getMockDispatch(mockDispatches, key) {
       const basePath = key.query ? buildURL(key.path, key.query) : key.path;
-      const resolvedPath = typeof basePath === "string" ? safeUrl(basePath) : basePath;
-      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path2 }) => matchValue(safeUrl(path2), resolvedPath));
+      const resolvedPath = typeof basePath === "string" ? safeUrl2(basePath) : basePath;
+      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path2 }) => matchValue(safeUrl2(path2), resolvedPath));
       if (matchedMockDispatches.length === 0) {
         throw new MockNotMatchedError(`Mock dispatch not matched for path '${resolvedPath}'`);
       }
@@ -26581,22 +26581,33 @@ function isComment(item, cfg) {
   }
   return false;
 }
+function dateOf(item) {
+  const d = new Date((item.isoDate ?? item.pubDate ?? "").trim());
+  return Number.isNaN(d.getTime()) ? void 0 : d;
+}
+function safeUrl(link = "") {
+  const trimmed = link.trim();
+  const url = URL.canParse(trimmed) ? new URL(trimmed).href : trimmed;
+  return url.replace(/[\s()<>"]/g, (c) => c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c));
+}
 function inDateRange(item, cfg, now) {
   const f = cfg.dateFilter;
-  if (!f || !item.pubDate) return true;
-  const d = new Date(item.pubDate.trim());
+  const d = dateOf(item);
+  if (!f || !d) return true;
   if (f.kind === "daysAgo") return d.getTime() >= now.getTime() - f.days * DAY_MS;
   const sameYear = d.getUTCFullYear() === now.getUTCFullYear();
   return f.kind === "currentYear" ? sameYear : sameYear && d.getUTCMonth() === now.getUTCMonth();
 }
 function toPost(item, cfg) {
-  if (cfg.validate && cfg.sort && !item.pubDate) {
-    throw new Error(`"${item.title ?? item.link}" has no pubDate. Set disable_sort or disable_item_validation.`);
+  if (cfg.validate && cfg.sort && !(item.isoDate ?? item.pubDate)) {
+    throw new Error(
+      `"${item.title ?? item.link}" has no pubDate or dc:date. Set disable_sort or disable_item_validation.`
+    );
   }
   if (cfg.validate && !item.link) throw new Error(`"${item.title}" has no link.`);
   let title = item.title?.trim() ?? "";
-  if (!title && (cfg.validate || cfg.skipItemsWithoutTitle)) {
-    warning(`Feed item without a title: ${item.link ?? "unknown link"}`);
+  if (!title) {
+    if (cfg.validate || cfg.skipItemsWithoutTitle) warning(`Feed item without a title: ${item.link ?? "unknown link"}`);
     if (cfg.skipItemsWithoutTitle) return null;
     title = item.link ? `[No Title] - ${item.link.split("/").pop() || "Post"}` : "Post without title";
   }
@@ -26604,13 +26615,14 @@ function toPost(item, cfg) {
   for (const name of Object.keys(cfg.customTags)) if (item[name]) customTags[name] = item[name];
   let post = {
     title: truncate(title, cfg.titleMaxLength),
-    url: item.link?.trim() ?? "",
-    description: truncate(item.content ?? "", cfg.descriptionMaxLength),
+    url: safeUrl(item.link),
+    description: truncate(item.content || item.summary || "", cfg.descriptionMaxLength),
+    // Atom may have only <summary>
     ...customTags,
     categories: categoryNames(item.categories)
   };
-  const date = item.pubDate ? new Date(item.pubDate.trim()) : void 0;
-  if (date && !Number.isNaN(date.getTime())) post.date = date;
+  const date = dateOf(item);
+  if (date) post.date = date;
   if (cfg.itemExec) {
     try {
       post = new Function("post", "customTags", "item", `${cfg.itemExec};return post;`)(post, customTags, item);
@@ -26638,23 +26650,26 @@ function feedPosts(items, feedName, cfg, now = /* @__PURE__ */ new Date()) {
   }
   return posts;
 }
+var byDate = (dir) => (a, b) => {
+  if (!a.date || !b.date) return Number(!a.date) - Number(!b.date);
+  return dir * (a.date.getTime() - b.date.getTime());
+};
 function selectPosts(posts, cfg) {
   let out = posts;
   if (cfg.removeDuplicates) {
     const seen = /* @__PURE__ */ new Set();
-    out = out.filter((p) => {
-      const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
-      if (keys.some((k) => seen.has(k))) return false;
-      for (const k of keys) seen.add(k);
-      return true;
-    });
+    const kept = new Set(
+      out.toSorted(byDate(-1)).filter((p) => {
+        const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
+        if (keys.some((k) => seen.has(k))) return false;
+        for (const k of keys) seen.add(k);
+        return true;
+      })
+    );
+    out = out.filter((p) => kept.has(p));
   }
   if (cfg.sort) {
-    const dir = cfg.sortOrder === "asc" ? 1 : -1;
-    out = out.toSorted((a, b) => {
-      if (!a.date || !b.date) return Number(!a.date) - Number(!b.date);
-      return dir * (a.date.getTime() - b.date.getTime());
-    });
+    out = out.toSorted(byDate(cfg.sortOrder === "asc" ? 1 : -1));
   } else if (cfg.reverse) {
     out = out.toReversed();
   }

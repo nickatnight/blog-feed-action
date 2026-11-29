@@ -63,10 +63,24 @@ function isComment(item: FeedItem, cfg: Config): boolean {
 	return false;
 }
 
+// isoDate is rss-parser's reading of pubDate, or of dc:date when an item has no pubDate
+function dateOf(item: FeedItem): Date | undefined {
+	const d = new Date((item.isoDate ?? item.pubDate ?? '').trim());
+	return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
+// new URL drops newlines and encodes spaces and < >. ( ) would close the markdown link early.
+// Links new URL cannot parse (e.g. relative ones) get the same characters encoded here.
+function safeUrl(link = ''): string {
+	const trimmed = link.trim();
+	const url = URL.canParse(trimmed) ? new URL(trimmed).href : trimmed;
+	return url.replace(/[\s()<>"]/g, (c) => (c === '(' ? '%28' : c === ')' ? '%29' : encodeURIComponent(c)));
+}
+
 function inDateRange(item: FeedItem, cfg: Config, now: Date): boolean {
 	const f = cfg.dateFilter;
-	if (!f || !item.pubDate) return true;
-	const d = new Date(item.pubDate.trim());
+	const d = dateOf(item);
+	if (!f || !d) return true; // a missing or unreadable date cannot be out of range
 	if (f.kind === 'daysAgo') return d.getTime() >= now.getTime() - f.days * DAY_MS;
 	const sameYear = d.getUTCFullYear() === now.getUTCFullYear();
 	return f.kind === 'currentYear' ? sameYear : sameYear && d.getUTCMonth() === now.getUTCMonth();
@@ -74,14 +88,16 @@ function inDateRange(item: FeedItem, cfg: Config, now: Date): boolean {
 
 /** One feed item -> one post. Returns null for items the user chose to drop; throws on invalid items. */
 export function toPost(item: FeedItem, cfg: Config): Post | null {
-	if (cfg.validate && cfg.sort && !item.pubDate) {
-		throw new Error(`"${item.title ?? item.link}" has no pubDate. Set disable_sort or disable_item_validation.`);
+	if (cfg.validate && cfg.sort && !(item.isoDate ?? item.pubDate)) {
+		throw new Error(
+			`"${item.title ?? item.link}" has no pubDate or dc:date. Set disable_sort or disable_item_validation.`,
+		);
 	}
 	if (cfg.validate && !item.link) throw new Error(`"${item.title}" has no link.`);
 
 	let title = item.title?.trim() ?? '';
-	if (!title && (cfg.validate || cfg.skipItemsWithoutTitle)) {
-		core.warning(`Feed item without a title: ${item.link ?? 'unknown link'}`);
+	if (!title) {
+		if (cfg.validate || cfg.skipItemsWithoutTitle) core.warning(`Feed item without a title: ${item.link ?? 'unknown link'}`);
 		if (cfg.skipItemsWithoutTitle) return null;
 		title = item.link ? `[No Title] - ${item.link.split('/').pop() || 'Post'}` : 'Post without title';
 	}
@@ -91,13 +107,13 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
 
 	let post: Post | null = {
 		title: truncate(title, cfg.titleMaxLength),
-		url: item.link?.trim() ?? '',
-		description: truncate(item.content ?? '', cfg.descriptionMaxLength),
+		url: safeUrl(item.link),
+		description: truncate(item.content || item.summary || '', cfg.descriptionMaxLength), // Atom may have only <summary>
 		...customTags,
 		categories: categoryNames(item.categories),
 	};
-	const date = item.pubDate ? new Date(item.pubDate.trim()) : undefined;
-	if (date && !Number.isNaN(date.getTime())) post.date = date;
+	const date = dateOf(item);
+	if (date) post.date = date;
 
 	if (cfg.itemExec) {
 		try {
@@ -129,24 +145,29 @@ export function feedPosts(items: FeedItem[], feedName: string, cfg: Config, now 
 	return posts;
 }
 
+const byDate = (dir: number) => (a: Post, b: Post) => {
+	if (!a.date || !b.date) return Number(!a.date) - Number(!b.date); // undated posts go last
+	return dir * (a.date.getTime() - b.date.getTime());
+};
+
 /** All feeds combined -> the final list: dedupe, order, cap. */
 export function selectPosts(posts: Post[], cfg: Config): Post[] {
 	let out = posts;
 	if (cfg.removeDuplicates) {
 		const seen = new Set<string>();
-		out = out.filter((p) => {
-			const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
-			if (keys.some((k) => seen.has(k))) return false;
-			for (const k of keys) seen.add(k);
-			return true;
-		});
+		// Newest first, so the copy that survives is the latest one
+		const kept = new Set(
+			out.toSorted(byDate(-1)).filter((p) => {
+				const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
+				if (keys.some((k) => seen.has(k))) return false;
+				for (const k of keys) seen.add(k);
+				return true;
+			}),
+		);
+		out = out.filter((p) => kept.has(p));
 	}
 	if (cfg.sort) {
-		const dir = cfg.sortOrder === 'asc' ? 1 : -1;
-		out = out.toSorted((a, b) => {
-			if (!a.date || !b.date) return Number(!a.date) - Number(!b.date); // undated posts go last
-			return dir * (a.date.getTime() - b.date.getTime());
-		});
+		out = out.toSorted(byDate(cfg.sortOrder === 'asc' ? 1 : -1));
 	} else if (cfg.reverse) {
 		out = out.toReversed();
 	}
