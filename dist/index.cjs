@@ -26611,7 +26611,7 @@ function toPost(item, cfg) {
     );
   }
   if (cfg.validate && !item.link) throw new Error(`"${item.title}" has no link.`);
-  let title = item.title?.trim() ?? "";
+  let title = item.title?.replace(/\s+/g, " ").trim() ?? "";
   if (!title) {
     if (cfg.validate || cfg.skipItemsWithoutTitle) warning(`Feed item without a title: ${item.link ?? "unknown link"}`);
     if (cfg.skipItemsWithoutTitle) return null;
@@ -26621,7 +26621,7 @@ function toPost(item, cfg) {
   for (const name of Object.keys(cfg.customTags)) if (item[name]) customTags[name] = item[name];
   let post = {
     title: truncate(title, cfg.titleMaxLength),
-    url: markdownLinkUrl(item.link),
+    url: item.link?.trim() ?? "",
     description: truncate(item.content || item.summary || "", cfg.descriptionMaxLength),
     ...customTags,
     categories: categoryNames(item.categories)
@@ -26636,6 +26636,7 @@ function toPost(item, cfg) {
     }
     if (!post) return null;
   }
+  post.url = markdownLinkUrl(String(post.url ?? ""));
   if (cfg.htmlEncode) {
     for (const [key, value] of Object.entries(post)) {
       if (key !== "url" && typeof value === "string") post[key] = escapeHtml(value);
@@ -26928,6 +26929,11 @@ function renderList(posts, cfg) {
   return posts.map((p, i) => renderItem(p, i, cfg)).join("");
 }
 function replaceSection(readme, list2, cfg) {
+  if (list2.includes(`<!-- ${cfg.tagName}:`)) {
+    throw new Error(
+      `A post contains the README marker "<!-- ${cfg.tagName}:", refusing to write. Check the feed, or keep HTML encoding on.`
+    );
+  }
   const start = `<!-- ${cfg.tagName}:START`;
   const end = `<!-- ${cfg.tagName}:END`;
   const startAt = readme.indexOf(start);
@@ -26975,10 +26981,12 @@ function explainFeedError(err, cfg) {
   }
   return `${message}. ${hint}`;
 }
+var stderrOf = (err) => String(err.stderr ?? "");
 async function remote(cfg) {
   const origin = await git("remote", "get-url", "origin");
-  if (!cfg.token || !origin.startsWith("https://")) return "origin";
-  const url = new URL(origin);
+  const url = URL.canParse(origin) ? new URL(origin) : void 0;
+  const server = new URL(process.env.GITHUB_SERVER_URL || "https://github.com");
+  if (!cfg.token || url?.protocol !== "https:" || url.host !== server.host) return "origin";
   url.username = "x-access-token";
   url.password = cfg.token;
   return url.href;
@@ -26987,15 +26995,19 @@ var currentBranch = () => git("branch", "--show-current");
 async function pull(cfg) {
   const branch = await currentBranch();
   if (!branch) return;
-  await execFileAsync("git", ["pull", "--rebase", "--autostash", await remote(cfg), branch], {
-    env: { ...process.env, GIT_REFLOG_ACTION: "pull" }
-  });
+  try {
+    await execFileAsync("git", ["pull", "--rebase", "--autostash", await remote(cfg), branch], {
+      env: { ...process.env, GIT_REFLOG_ACTION: "pull" }
+    });
+  } catch (err) {
+    throw new Error(`git pull failed: ${stderrOf(err)}`);
+  }
 }
 async function push(cfg, retry = true) {
   try {
     await git("push", await remote(cfg), "HEAD");
   } catch (err) {
-    const stderr = String(err.stderr ?? "");
+    const stderr = stderrOf(err);
     if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
       info("Push rejected because the branch moved, pulling and pushing again.");
       await pull(cfg);

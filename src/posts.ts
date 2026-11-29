@@ -95,7 +95,7 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
 	}
 	if (cfg.validate && !item.link) throw new Error(`"${item.title}" has no link.`);
 
-	let title = item.title?.trim() ?? '';
+	let title = item.title?.replace(/\s+/g, ' ').trim() ?? '';
 	if (!title) {
 		if (cfg.validate || cfg.skipItemsWithoutTitle) core.warning(`Feed item without a title: ${item.link ?? 'unknown link'}`);
 		if (cfg.skipItemsWithoutTitle) return null;
@@ -107,7 +107,7 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
 
 	let post: Post | null = {
 		title: truncate(title, cfg.titleMaxLength),
-		url: markdownLinkUrl(item.link),
+		url: item.link?.trim() ?? '',
 		description: truncate(item.content || item.summary || '', cfg.descriptionMaxLength),
 		...customTags,
 		categories: categoryNames(item.categories),
@@ -123,6 +123,8 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
 		}
 		if (!post) return null;
 	}
+	// Last, so a custom tag named url or an item_exec edit is cleaned too
+	post.url = markdownLinkUrl(String(post.url ?? ''));
 
 	if (cfg.htmlEncode) {
 		for (const [key, value] of Object.entries(post)) {

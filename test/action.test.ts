@@ -91,6 +91,19 @@ const filesContaining = (dir: string, needle: string) =>
 		return fs.statSync(file).isFile() && fs.readFileSync(file, 'latin1').includes(needle);
 	});
 
+const TOKEN = 'fake-token-3f9a1c';
+const SERVER = 'https://git.example.test';
+const withToken = (url: string) => url.replace('https://', `https://x-access-token:${TOKEN}@`);
+const tokenLeaks = (log: string) => log.split('\n').filter((l) => l.includes(TOKEN) && !l.startsWith('::add-mask::'));
+
+/** Sets origin, and lets git reach the bare repo only through `routed`, so a passing run proves which URL git got. */
+function routeOrigin(r: Repo, origin: string, routed: string): Record<string, string> {
+	git(r.work, ['remote', 'set-url', 'origin', origin]);
+	const route = path.join(r.dir, 'gitconfig');
+	fs.writeFileSync(route, `[url "${pathToFileURL(r.remote).href}"]\n\tinsteadOf = ${routed}\n`);
+	return { GIT_CONFIG_GLOBAL: route, GITHUB_SERVER_URL: SERVER };
+}
+
 type Run = { code: number; log: string; results?: unknown };
 
 function action(r: Repo, inputs: Record<string, string>, env: Record<string, string> = {}): Promise<Run> {
@@ -162,27 +175,44 @@ test('pushes to the checked-out origin, not to GITHUB_REPOSITORY', async () => {
 
 test('an https origin gets the token for pull and push, and the token is never written under .git', async () => {
 	const r = repo();
-	const token = 'fake-token-3f9a1c';
-	const host = 'git.example.test';
-	git(r.work, ['remote', 'set-url', 'origin', `https://${host}/me/me.git`]);
-	const tokenOnlyRoute = path.join(r.dir, 'gitconfig');
-	fs.writeFileSync(
-		tokenOnlyRoute,
-		`[url "${pathToFileURL(r.remote).href}"]\n\tinsteadOf = https://x-access-token:${token}@${host}/me/me.git\n`,
-	);
+	const env = routeOrigin(r, `${SERVER}/me/me.git`, withToken(`${SERVER}/me/me.git`));
 	const other = otherClone(r);
 	git(other, ['commit', '-q', '--allow-empty', '-m', 'pushed elsewhere']);
 	git(other, ['push', '-q', 'origin', 'main']);
 	git(r.work, ['commit', '-q', '--allow-empty', '-m', 'earlier step']);
 
-	const run = await action(
-		r,
-		{ feed_list: `${base}/rss`, gh_token: token },
-		{ GIT_CONFIG_GLOBAL: tokenOnlyRoute, GITHUB_REPOSITORY: 'me/me', GITHUB_SERVER_URL: `https://${host}` },
-	);
+	const run = await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, env);
 	assert.equal(run.code, 0, run.log);
 	assert.deepEqual(remoteLog(r), [COMMIT, 'earlier step', 'pushed elsewhere', 'init']);
-	assert.deepEqual(filesContaining(path.join(r.work, '.git'), token), []);
+	assert.deepEqual(filesContaining(path.join(r.work, '.git'), TOKEN), []);
+});
+
+/** The git commands the action ran with this origin and a token, read from GIT_TRACE. */
+async function gitTraceWithToken(origin: string): Promise<string> {
+	const r = repo();
+	git(r.work, ['remote', 'set-url', 'origin', origin]);
+	const trace = path.join(r.dir, 'git-trace');
+	await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, { GITHUB_SERVER_URL: SERVER, GIT_TRACE: trace });
+	return fs.readFileSync(trace, 'utf8');
+}
+
+test('the token is not given to git for an origin other than https on the GitHub server', async () => {
+	assert.equal((await gitTraceWithToken(`${SERVER}/me/me.git`)).includes(TOKEN), true); // the trace can see the token
+	for (const origin of ['https://mirror.example.test/me/me.git']) {
+		const trace = await gitTraceWithToken(origin);
+		assert.match(trace, /git pull/, origin);
+		assert.equal(trace.includes(TOKEN), false, origin);
+	}
+});
+
+test('a failed pull does not print the token', async () => {
+	const r = repo();
+	const env = routeOrigin(r, `${SERVER}/me/me.git`, withToken(`${SERVER}/me/me.git`));
+	git(r.work, ['checkout', '-q', '-b', 'not-on-the-remote']);
+	const run = await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, env);
+	assert.equal(run.code, 1);
+	assert.match(run.log, /git pull failed/);
+	assert.deepEqual(tokenLeaks(run.log), []);
 });
 
 test('a detached HEAD fails before committing and says to check out a branch', async () => {
@@ -210,8 +240,9 @@ test('a detached HEAD with nothing to commit succeeds, and fails when a keepaliv
 	assert.deepEqual(remoteLog(stale), ['init']);
 });
 
-test('a push that loses a race is rebased onto the new remote commit and pushed once more', async () => {
+test('a push that loses a race is rebased onto the new remote commit and pushed once more, token kept out of .git', async () => {
 	const r = repo();
+	const env = routeOrigin(r, `${SERVER}/me/me.git`, withToken(`${SERVER}/me/me.git`));
 	const other = otherClone(r);
 	const once = path.join(r.dir, 'raced');
 	fs.writeFileSync(
@@ -225,10 +256,11 @@ git -C '${other}' push -q origin main
 `,
 		{ mode: 0o755 },
 	);
-	const run = await action(r, { feed_list: `${base}/rss` });
+	const run = await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, env);
 	assert.equal(run.code, 0, run.log);
 	assert.deepEqual(remoteLog(r), [COMMIT, 'concurrent push', 'init']);
 	assert.equal(remoteReadme(r), UPDATED);
+	assert.deepEqual(filesContaining(path.join(r.work, '.git'), TOKEN), []);
 });
 
 test('when any feed fails: no README written, no commit, no push, no keepalive, and the job fails', async () => {

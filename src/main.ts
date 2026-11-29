@@ -51,10 +51,14 @@ function explainFeedError(err: unknown, cfg: Config): string {
 	return `${message}. ${hint}`;
 }
 
+const stderrOf = (err: unknown) => String((err as { stderr?: unknown }).stderr ?? '');
+
 async function remote(cfg: Config): Promise<string> {
 	const origin = await git('remote', 'get-url', 'origin');
-	if (!cfg.token || !origin.startsWith('https://')) return 'origin';
-	const url = new URL(origin);
+	const url = URL.canParse(origin) ? new URL(origin) : undefined;
+	const server = new URL(process.env.GITHUB_SERVER_URL || 'https://github.com');
+	// The token belongs to the GitHub server: never send it to a mirror or proxy origin, or over plain http
+	if (!cfg.token || url?.protocol !== 'https:' || url.host !== server.host) return 'origin';
 	url.username = 'x-access-token';
 	url.password = cfg.token;
 	return url.href;
@@ -67,16 +71,21 @@ async function pull(cfg: Config): Promise<void> {
 	if (!branch) return; // nothing to rebase onto; commit() refuses to commit on a detached HEAD
 	// --autostash: an earlier step (e.g. another instance with skip_commit) may have left the README edited.
 	// GIT_REFLOG_ACTION: git pull otherwise writes its argv, token URL included, to .git/logs.
-	await execFileAsync('git', ['pull', '--rebase', '--autostash', await remote(cfg), branch], {
-		env: { ...process.env, GIT_REFLOG_ACTION: 'pull' },
-	});
+	try {
+		await execFileAsync('git', ['pull', '--rebase', '--autostash', await remote(cfg), branch], {
+			env: { ...process.env, GIT_REFLOG_ACTION: 'pull' },
+		});
+	} catch (err) {
+		// Not err.message: it starts with the command line, token URL included
+		throw new Error(`git pull failed: ${stderrOf(err)}`);
+	}
 }
 
 async function push(cfg: Config, retry = true): Promise<void> {
 	try {
 		await git('push', await remote(cfg), 'HEAD');
 	} catch (err) {
-		const stderr = String((err as { stderr?: unknown }).stderr ?? '');
+		const stderr = stderrOf(err);
 		if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
 			core.info('Push rejected because the branch moved, pulling and pushing again.');
 			await pull(cfg);

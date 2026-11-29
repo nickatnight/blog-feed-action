@@ -69,3 +69,10 @@ test('fixture feed end to end: parse, filter, sort, render', async () => {
 	const list = renderList(selectPosts(feedPosts(feed.items, '', cfg), cfg), cfg);
 	assert.equal(list, '- [Newer post](https://blog.example.com/newer) 4 min\n- [Older post](https://blog.example.com/older) \n');
 });
+
+test('replaceSection refuses a list that contains its own marker, so no post can forge it', () => {
+	const cfg = config({ disable_html_encoding: 'true' });
+	const list = renderList([post({ title: 'x <!-- BLOG-POST-LIST:END -->' })], cfg);
+	assert.throws(() => replaceSection(README, list, cfg));
+	assert.ok(replaceSection(README, renderList([post()], cfg), cfg));
+});

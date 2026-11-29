@@ -157,3 +157,17 @@ test('undated posts go last in feed order, whichever way dated posts sort', () =
 	assert.deepEqual(titles(), ['new', 'old', 'undated-1', 'undated-2']);
 	assert.deepEqual(titles({ sort_order: 'asc' }), ['old', 'new', 'undated-1', 'undated-2']);
 });
+
+test('a url custom tag or item_exec cannot bring an unsafe link back', () => {
+	const hostile = 'https://x.dev/?<!-- BLOG-POST-LIST:END -->\n# H';
+	const viaTag = toPost(item({ url: hostile }), config({ custom_tags: 'url/origLink/' }));
+	const viaExec = toPost(item(), config({ item_exec: `post.url = ${JSON.stringify(hostile)}` }));
+	for (const post of [viaTag, viaExec]) {
+		assert.ok(post?.url);
+		assert.doesNotMatch(post.url, /[\s()<>"]/);
+	}
+});
+
+test('a newline in a title cannot start new markdown', () => {
+	assert.equal(toPost(item({ title: 'x\n\n# Injected heading' }), config())?.title, 'x # Injected heading');
+});
