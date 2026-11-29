@@ -46,6 +46,11 @@ test('all template variables render', () => {
   );
 });
 
+test('custom tags render falsy values as text and a missing value as empty', () => {
+  const cfg = config({ template: '[$a $b $c $d]', custom_tags: 'a/a/,b/b/,c/c/,d/d/' });
+  assert.equal(renderList([post({ a: 0, b: false, c: 5 })], cfg), '[0 false 5 ]');
+});
+
 test('emojiKey cycles, randomEmoji is stable per repo and slot', () => {
   const keyed = renderList([post(), post(), post()], config({ template: '$emojiKey(a,b)-' }));
   assert.equal(keyed, 'a-b-a-');

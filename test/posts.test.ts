@@ -66,6 +66,12 @@ test('item_exec can edit or drop posts, and its errors are labelled', () => {
   );
   assert.equal(toPost(item(), config({ item_exec: 'post = null' })), null);
   assert.throws(() => toPost(item(), config({ item_exec: 'nope(' })), /item_exec failed/);
+  assert.throws(() => toPost(item(), config({ item_exec: "throw new Error('boom')" })), {
+    message: 'item_exec failed: boom',
+  });
+  assert.throws(() => toPost(item(), config({ item_exec: "throw 'boom'" })), {
+    message: 'item_exec failed: boom',
+  });
 });
 
 test('comment filter matches stackexchange subdomains', () => {

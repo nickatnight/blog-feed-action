@@ -270,6 +270,21 @@ test('a failed pull does not print the token', async () => {
   assert.deepEqual(tokenLeaks(run.log), []);
 });
 
+test('a rejected push fails with the permissions hint and does not print the token', async () => {
+  const r = repo();
+  const env = routeOrigin(r, `${SERVER}/me/me.git`, withToken(`${SERVER}/me/me.git`));
+  fs.writeFileSync(
+    path.join(r.remote, 'hooks', 'pre-receive'),
+    '#!/bin/sh\necho "permission denied" >&2\nexit 1\n',
+    { mode: 0o755 },
+  );
+  const run = await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, env);
+  assert.equal(run.code, 1);
+  assert.match(run.log, /git push failed/);
+  assert.match(run.log, /contents: write/);
+  assert.deepEqual(tokenLeaks(run.log), []);
+});
+
 test('a detached HEAD fails before committing and says to check out a branch', async () => {
   const r = repo();
   git(r.work, ['checkout', '-q', '--detach']);
