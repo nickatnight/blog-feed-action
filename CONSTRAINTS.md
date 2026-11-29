@@ -17,6 +17,8 @@ Last reviewed: 2026-11-28 (draft from defaults, emgee job 001)
 | ----------------------- | ----------------------------------------------------- | ------------------------------------------- | ---------------- |
 | Types                   | Zero type errors                                      | `pnpm typecheck`                            | every commit, CI |
 | Tests                   | All pass, none skipped                                | `pnpm test`                                 | every commit, CI |
+| Lint                    | Zero ESLint errors                                    | `pnpm lint`                                 | every commit, CI |
+| Format                  | No unformatted files                                  | `pnpm format:check`                         | every commit, CI |
 | Bundle in sync          | No diff and no untracked files in `dist/` after build | `pnpm build && git status --porcelain dist` | every commit, CI |
 | Dependencies (external) | No known vulnerability at high or above               | `pnpm audit --audit-level high`             | CI               |
 
