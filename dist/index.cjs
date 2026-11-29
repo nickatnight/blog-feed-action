@@ -26477,6 +26477,10 @@ var int = (s, fallback) => {
   const n = Number.parseInt(s, 10);
   return Number.isNaN(n) ? fallback : n;
 };
+var float = (s, fallback) => {
+  const n = Number.parseFloat(s);
+  return Number.isNaN(n) ? fallback : n;
+};
 function parseDateFilter(s) {
   if (s.includes("daysAgo")) {
     const days = /daysAgo\/(\d+)/.exec(s)?.[1];
@@ -26485,6 +26489,7 @@ function parseDateFilter(s) {
   }
   if (s.includes("currentMonth")) return { kind: "currentMonth" };
   if (s.includes("currentYear")) return { kind: "currentYear" };
+  if (s) throw new Error(`filter_dates: expected daysAgo/<number>/, currentMonth or currentYear, got "${s}"`);
   return null;
 }
 function readConfig(getInput2, env = process.env) {
@@ -26531,7 +26536,7 @@ function readConfig(getInput2, env = process.env) {
     userAgent: get("user_agent", "rss-parser"),
     accept: get("accept_header", "application/rss+xml"),
     retries: int(get("retry_count"), 0),
-    retryWaitMs: int(get("retry_wait_time"), 1) * 1e3,
+    retryWaitMs: float(get("retry_wait_time"), 1) * 1e3,
     outputOnly: flag("output_only"),
     skipCommit: flag("skip_commit"),
     keepalive: flag("enable_keepalive"),
@@ -26581,22 +26586,34 @@ function isComment(item, cfg) {
   }
   return false;
 }
+function dateOf(item) {
+  const d = new Date((item.isoDate ?? item.pubDate ?? "").trim());
+  return Number.isNaN(d.getTime()) ? void 0 : d;
+}
+var PARENS = { "(": "%28", ")": "%29" };
+function markdownLinkUrl(link = "") {
+  const trimmed = link.trim();
+  const url = URL.canParse(trimmed) ? new URL(trimmed).href : trimmed;
+  return url.replace(/[\s()<>"]/g, (c) => PARENS[c] ?? encodeURIComponent(c));
+}
 function inDateRange(item, cfg, now) {
   const f = cfg.dateFilter;
-  if (!f || !item.pubDate) return true;
-  const d = new Date(item.pubDate.trim());
+  const d = dateOf(item);
+  if (!f || !d) return true;
   if (f.kind === "daysAgo") return d.getTime() >= now.getTime() - f.days * DAY_MS;
   const sameYear = d.getUTCFullYear() === now.getUTCFullYear();
   return f.kind === "currentYear" ? sameYear : sameYear && d.getUTCMonth() === now.getUTCMonth();
 }
 function toPost(item, cfg) {
-  if (cfg.validate && cfg.sort && !item.pubDate) {
-    throw new Error(`"${item.title ?? item.link}" has no pubDate. Set disable_sort or disable_item_validation.`);
+  if (cfg.validate && cfg.sort && !(item.isoDate ?? item.pubDate)) {
+    throw new Error(
+      `"${item.title ?? item.link}" has no pubDate or dc:date. Set disable_sort or disable_item_validation.`
+    );
   }
   if (cfg.validate && !item.link) throw new Error(`"${item.title}" has no link.`);
-  let title = item.title?.trim() ?? "";
-  if (!title && (cfg.validate || cfg.skipItemsWithoutTitle)) {
-    warning(`Feed item without a title: ${item.link ?? "unknown link"}`);
+  let title = item.title?.replace(/\s+/g, " ").trim() ?? "";
+  if (!title) {
+    if (cfg.validate || cfg.skipItemsWithoutTitle) warning(`Feed item without a title: ${item.link ?? "unknown link"}`);
     if (cfg.skipItemsWithoutTitle) return null;
     title = item.link ? `[No Title] - ${item.link.split("/").pop() || "Post"}` : "Post without title";
   }
@@ -26605,12 +26622,12 @@ function toPost(item, cfg) {
   let post = {
     title: truncate(title, cfg.titleMaxLength),
     url: item.link?.trim() ?? "",
-    description: truncate(item.content ?? "", cfg.descriptionMaxLength),
+    description: truncate(item.content || item.summary || "", cfg.descriptionMaxLength),
     ...customTags,
     categories: categoryNames(item.categories)
   };
-  const date = item.pubDate ? new Date(item.pubDate.trim()) : void 0;
-  if (date && !Number.isNaN(date.getTime())) post.date = date;
+  const date = dateOf(item);
+  if (date) post.date = date;
   if (cfg.itemExec) {
     try {
       post = new Function("post", "customTags", "item", `${cfg.itemExec};return post;`)(post, customTags, item);
@@ -26619,6 +26636,7 @@ function toPost(item, cfg) {
     }
     if (!post) return null;
   }
+  post.url = markdownLinkUrl(String(post.url ?? ""));
   if (cfg.htmlEncode) {
     for (const [key, value] of Object.entries(post)) {
       if (key !== "url" && typeof value === "string") post[key] = escapeHtml(value);
@@ -26638,23 +26656,28 @@ function feedPosts(items, feedName, cfg, now = /* @__PURE__ */ new Date()) {
   }
   return posts;
 }
-function selectPosts(posts, cfg) {
-  let out = posts;
-  if (cfg.removeDuplicates) {
-    const seen = /* @__PURE__ */ new Set();
-    out = out.filter((p) => {
+var byDateUndatedLast = (dir) => (a, b) => {
+  if (a.date && b.date) return dir * (a.date.getTime() - b.date.getTime());
+  if (a.date) return -1;
+  if (b.date) return 1;
+  return 0;
+};
+function dedupeKeepingNewest(posts) {
+  const seen = /* @__PURE__ */ new Set();
+  const newestCopies = new Set(
+    posts.toSorted(byDateUndatedLast(-1)).filter((p) => {
       const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
       if (keys.some((k) => seen.has(k))) return false;
       for (const k of keys) seen.add(k);
       return true;
-    });
-  }
+    })
+  );
+  return posts.filter((p) => newestCopies.has(p));
+}
+function selectPosts(posts, cfg) {
+  let out = cfg.removeDuplicates ? dedupeKeepingNewest(posts) : posts;
   if (cfg.sort) {
-    const dir = cfg.sortOrder === "asc" ? 1 : -1;
-    out = out.toSorted((a, b) => {
-      if (!a.date || !b.date) return Number(!a.date) - Number(!b.date);
-      return dir * (a.date.getTime() - b.date.getTime());
-    });
+    out = out.toSorted(byDateUndatedLast(cfg.sortOrder === "asc" ? 1 : -1));
   } else if (cfg.reverse) {
     out = out.toReversed();
   }
@@ -26906,6 +26929,11 @@ function renderList(posts, cfg) {
   return posts.map((p, i) => renderItem(p, i, cfg)).join("");
 }
 function replaceSection(readme, list2, cfg) {
+  if (list2.includes(`<!-- ${cfg.tagName}:`)) {
+    throw new Error(
+      `A post contains the README marker "<!-- ${cfg.tagName}:", refusing to write. Check the feed, or keep HTML encoding on.`
+    );
+  }
   const start = `<!-- ${cfg.tagName}:START`;
   const end = `<!-- ${cfg.tagName}:END`;
   const startAt = readme.indexOf(start);
@@ -26942,31 +26970,50 @@ async function fetchItems(parser, url, cfg) {
 function explainFeedError(err, cfg) {
   const message = err instanceof Error ? err.message : String(err);
   const status = /^Status code (\d+)/.exec(message)?.[1];
-  if (!status) return message;
+  if (!status) {
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause : void 0;
+    const reason = cause && (cause.message || cause.code);
+    return reason ? `${message} (${reason})` : message;
+  }
   let hint = `The feed server answered HTTP ${status}. Check the URL, then check the site's feed setup or ask your blog platform.`;
   if (status === "503" || status === "403") {
     hint += ` If the site is behind Cloudflare or Akamai, allow the user agent "${cfg.userAgent}" or GitHub Actions IP ranges.`;
   }
   return `${message}. ${hint}`;
 }
-function remote(cfg) {
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!cfg.token || !repo) return "origin";
-  const url = new URL(`${process.env.GITHUB_SERVER_URL ?? "https://github.com"}/${repo}.git`);
+var stderrOf = (err) => String(err.stderr ?? "");
+async function remote(cfg) {
+  const origin = await git("remote", "get-url", "origin");
+  const url = URL.canParse(origin) ? new URL(origin) : void 0;
+  const server = new URL(process.env.GITHUB_SERVER_URL || "https://github.com");
+  if (!cfg.token || url?.protocol !== "https:" || url.host !== server.host) return "origin";
   url.username = "x-access-token";
   url.password = cfg.token;
   return url.href;
 }
+var currentBranch = () => git("branch", "--show-current");
+var asCommitter = (cfg) => ["-c", `user.name=${cfg.committerName}`, "-c", `user.email=${cfg.committerEmail}`];
 async function pull(cfg) {
-  const branch = await git("branch", "--show-current");
+  const branch = await currentBranch();
   if (!branch) return;
-  await git("pull", "--rebase", "--autostash", remote(cfg), branch);
-}
-async function push(cfg) {
   try {
-    await git("push", remote(cfg), "HEAD");
+    await execFileAsync("git", [...asCommitter(cfg), "pull", "--rebase", "--autostash", await remote(cfg), branch], {
+      env: { ...process.env, GIT_REFLOG_ACTION: "pull" }
+    });
   } catch (err) {
-    const stderr = String(err.stderr ?? "");
+    throw new Error(`git pull failed: ${stderrOf(err)}`);
+  }
+}
+async function push(cfg, retry = true) {
+  try {
+    await git("push", await remote(cfg), "HEAD");
+  } catch (err) {
+    const stderr = stderrOf(err);
+    if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
+      info("Push rejected because the branch moved, pulling and pushing again.");
+      await pull(cfg);
+      return push(cfg, false);
+    }
     if (/403|permission|denied/i.test(stderr)) {
       error("Push rejected. Add this to your workflow:\n\npermissions:\n  contents: write");
     }
@@ -26974,17 +27021,13 @@ async function push(cfg) {
   }
 }
 async function commit(cfg, files, message) {
+  if (!await currentBranch()) {
+    throw new Error(
+      "Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true."
+    );
+  }
   if (files.length) await git("add", "--", ...files);
-  await git(
-    "-c",
-    `user.name=${cfg.committerName}`,
-    "-c",
-    `user.email=${cfg.committerEmail}`,
-    "commit",
-    ...files.length ? [] : ["--allow-empty"],
-    "-m",
-    message
-  );
+  await git(...asCommitter(cfg), "commit", ...files.length ? [] : ["--allow-empty"], "-m", message);
   await push(cfg);
 }
 async function keepAlive(cfg) {
@@ -26995,6 +27038,13 @@ async function keepAlive(cfg) {
   }
   info(`Last commit was ${Math.floor(daysSince)} days ago, making a keepalive commit.`);
   await commit(cfg, [], cfg.dummyCommitMessage);
+}
+function renderEveryReadmeOrThrow(list2, cfg) {
+  return cfg.readmePaths.flatMap((file) => {
+    const before = import_node_fs.default.readFileSync(file, "utf8");
+    const after = replaceSection(before, list2, cfg);
+    return after === before ? [] : [{ file, after }];
+  });
 }
 async function run() {
   const cfg = readConfig((name) => getInput(name));
@@ -27014,7 +27064,8 @@ async function run() {
       error(`${cfg.feeds[i]} failed: ${explainFeedError(result.reason, cfg)}`);
     }
   });
-  if (results.some((r) => r.status === "rejected")) setFailed("One or more feeds failed, see errors above.");
+  const anyFeedFailed = results.some((r) => r.status === "rejected");
+  if (anyFeedFailed) setFailed("One or more feeds failed, see errors above.");
   const posts = selectPosts(all, cfg);
   if (cfg.outputOnly) {
     setOutput("results", posts);
@@ -27022,20 +27073,21 @@ async function run() {
     info("output_only: set the `results` output, README not touched.");
     return;
   }
+  if (anyFeedFailed) {
+    info("A feed failed, so no README is updated or committed.");
+    return;
+  }
   if (!cfg.skipCommit) await pull(cfg);
   let changed = [];
   if (posts.length === 0) {
     info("0 posts fetched, leaving the README alone.");
   } else {
-    const list2 = renderList(posts, cfg);
-    changed = cfg.readmePaths.filter((file) => {
-      const before = import_node_fs.default.readFileSync(file, "utf8");
-      const after = replaceSection(before, list2, cfg);
-      if (after === before) return false;
+    const updates = renderEveryReadmeOrThrow(renderList(posts, cfg), cfg);
+    for (const { file, after } of updates) {
       import_node_fs.default.writeFileSync(file, after);
       info(`Updated ${file}`);
-      return true;
-    });
+    }
+    changed = updates.map((u) => u.file);
   }
   if (cfg.skipCommit) return;
   if (changed.length) await commit(cfg, changed, cfg.commitMessage);

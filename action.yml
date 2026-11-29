@@ -4,19 +4,19 @@ description: 'Show your latest blog posts (or any RSS/Atom feed) in your README.
 
 inputs:
   feed_list:
-    description: 'Comma separated list of RSS/Atom feed URLs'
+    description: 'Comma separated list of RSS/Atom feed URLs. If any feed fails, the job fails and no README is changed or committed'
     required: true
   feed_names:
     description: 'Comma separated feed names, by position, for $feedName in the template'
     default: ''
   readme_path:
-    description: 'Comma separated paths of the files to update'
+    description: 'Comma separated paths of the files to update. If any of them is missing or has no markers, the job fails and none is changed'
     default: './README.md'
   max_post_count:
     description: 'Maximum number of posts shown, all feeds combined'
     default: '5'
   gh_token:
-    description: 'Token used to push the commit'
+    description: 'Token used to pull and push, only when origin is an https URL on the GitHub server (GITHUB_SERVER_URL, github.com by default). For any other origin it is not sent, and git uses the credentials origin already has'
     default: ${{ github.token }}
   template:
     description: 'Template for each post. Variables: $title $url $description $date $counter $feedName $categories $newline $randomEmoji(...) $emojiKey(...) and custom tags. "default" renders "- [$title]($url)"'
@@ -46,7 +46,7 @@ inputs:
     description: 'Skip comment items from these platforms, as platform/title prefix/'
     default: 'stackoverflow/Comment by $author/,stackexchange/Comment by $author/'
   filter_dates:
-    description: 'Only keep posts from daysAgo/N/, currentMonth or currentYear'
+    description: 'Only keep posts from daysAgo/N/, currentMonth or currentYear. Any other value fails the job. Posts with no readable date are kept'
     default: ''
   remove_duplicates:
     description: 'Drop posts whose title or description repeats an earlier post, across all feeds'
@@ -61,10 +61,10 @@ inputs:
     description: 'Truncate descriptions to this many characters'
     default: ''
   item_exec:
-    description: 'JavaScript run per post with `post`, `customTags` and `item` in scope. Set post = null to drop it'
+    description: 'JavaScript run per post with `post`, `customTags` and `item` in scope. Set post = null to drop it. `require` is not defined; use process.getBuiltinModule(''fs'') for Node built-ins'
     default: ''
   disable_html_encoding:
-    description: 'Do not HTML-encode post fields'
+    description: 'Do not HTML-encode post fields. If a post then contains a marker comment of this section (<!-- comment_tag_name:...), the job fails and no README is changed'
     default: 'false'
   disable_item_validation:
     description: 'Allow items without a link or publish date'
@@ -85,13 +85,13 @@ inputs:
     description: 'Retries per feed after a failed fetch'
     default: '0'
   retry_wait_time:
-    description: 'Seconds between retries'
+    description: 'Seconds between retries. Fractions such as 0.5 are allowed'
     default: '1'
   output_only:
-    description: 'Do not touch the README. Set the `results` output instead'
+    description: 'Do not touch the README. Set the `results` output instead, and write the same JSON to blog_post_workflow_output.json in the runner temp directory (os.tmpdir(), /tmp on Linux)'
     default: 'false'
   skip_commit:
-    description: 'Update the files but do not commit or push'
+    description: 'Update the files but do not commit or push. Needed on a detached HEAD (pull_request or tag events, or checkout of a SHA) when there is a change to commit or a keepalive due; without it those runs fail'
     default: 'false'
   commit_message:
     description: 'Commit message'

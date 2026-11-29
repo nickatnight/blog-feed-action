@@ -22,6 +22,11 @@ const int = (s: string, fallback: number) => {
 	return Number.isNaN(n) ? fallback : n;
 };
 
+const float = (s: string, fallback: number) => {
+	const n = Number.parseFloat(s);
+	return Number.isNaN(n) ? fallback : n;
+};
+
 function parseDateFilter(s: string): DateFilter | null {
 	if (s.includes('daysAgo')) {
 		const days = /daysAgo\/(\d+)/.exec(s)?.[1]; // trailing "/" optional: "daysAgo/7" must not become 0 days
@@ -30,6 +35,7 @@ function parseDateFilter(s: string): DateFilter | null {
 	}
 	if (s.includes('currentMonth')) return { kind: 'currentMonth' };
 	if (s.includes('currentYear')) return { kind: 'currentYear' };
+	if (s) throw new Error(`filter_dates: expected daysAgo/<number>/, currentMonth or currentYear, got "${s}"`);
 	return null;
 }
 
@@ -82,7 +88,7 @@ export function readConfig(getInput: (name: string) => string, env: Record<strin
 		userAgent: get('user_agent', 'rss-parser'),
 		accept: get('accept_header', 'application/rss+xml'),
 		retries: int(get('retry_count'), 0),
-		retryWaitMs: int(get('retry_wait_time'), 1) * 1000,
+		retryWaitMs: float(get('retry_wait_time'), 1) * 1000,
 		outputOnly: flag('output_only'),
 		skipCommit: flag('skip_commit'),
 		keepalive: flag('enable_keepalive'),

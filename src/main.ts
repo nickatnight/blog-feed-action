@@ -37,7 +37,13 @@ async function fetchItems(parser: Parser<object, FeedItem>, url: string, cfg: Co
 function explainFeedError(err: unknown, cfg: Config): string {
 	const message = err instanceof Error ? err.message : String(err);
 	const status = /^Status code (\d+)/.exec(message)?.[1];
-	if (!status) return message;
+	if (!status) {
+		// fetch says only "fetch failed" and keeps the reason (ECONNREFUSED, ENOTFOUND, TLS) in cause.
+		// For localhost the cause is an AggregateError with an empty message, so fall back to its code.
+		const cause = err instanceof Error && err.cause instanceof Error ? err.cause : undefined;
+		const reason = cause && (cause.message || (cause as NodeJS.ErrnoException).code);
+		return reason ? `${message} (${reason})` : message;
+	}
 	let hint = `The feed server answered HTTP ${status}. Check the URL, then check the site's feed setup or ask your blog platform.`;
 	if (status === '503' || status === '403') {
 		hint += ` If the site is behind Cloudflare or Akamai, allow the user agent "${cfg.userAgent}" or GitHub Actions IP ranges.`;
@@ -45,28 +51,49 @@ function explainFeedError(err: unknown, cfg: Config): string {
 	return `${message}. ${hint}`;
 }
 
-function remote(cfg: Config): string {
-	const repo = process.env.GITHUB_REPOSITORY;
-	if (!cfg.token || !repo) return 'origin';
-	// Use a URL instead of rewriting the origin remote, so the token never lands in .git/config
-	const url = new URL(`${process.env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repo}.git`);
+const stderrOf = (err: unknown) => String((err as { stderr?: unknown }).stderr ?? '');
+
+async function remote(cfg: Config): Promise<string> {
+	const origin = await git('remote', 'get-url', 'origin');
+	const url = URL.canParse(origin) ? new URL(origin) : undefined;
+	const server = new URL(process.env.GITHUB_SERVER_URL || 'https://github.com');
+	// The token belongs to the GitHub server: never send it to a mirror or proxy origin, or over plain http
+	if (!cfg.token || url?.protocol !== 'https:' || url.host !== server.host) return 'origin';
 	url.username = 'x-access-token';
 	url.password = cfg.token;
 	return url.href;
 }
 
+const currentBranch = () => git('branch', '--show-current'); // '' on a detached HEAD
+
+// Runners have no git identity, and a rebasing pull rewrites commits too, so pull needs it as much as commit
+const asCommitter = (cfg: Config) => ['-c', `user.name=${cfg.committerName}`, '-c', `user.email=${cfg.committerEmail}`];
+
 async function pull(cfg: Config): Promise<void> {
-	const branch = await git('branch', '--show-current');
-	if (!branch) return; // detached HEAD: nothing to rebase onto
-	// --autostash: an earlier step (e.g. another instance with skip_commit) may have left the README edited
-	await git('pull', '--rebase', '--autostash', remote(cfg), branch);
+	const branch = await currentBranch();
+	if (!branch) return; // nothing to rebase onto; commit() refuses to commit on a detached HEAD
+	// --autostash: an earlier step (e.g. another instance with skip_commit) may have left the README edited.
+	// GIT_REFLOG_ACTION: git pull otherwise writes its argv, token URL included, to .git/logs.
+	try {
+		await execFileAsync('git', [...asCommitter(cfg), 'pull', '--rebase', '--autostash', await remote(cfg), branch], {
+			env: { ...process.env, GIT_REFLOG_ACTION: 'pull' },
+		});
+	} catch (err) {
+		// Not err.message: it starts with the command line, token URL included
+		throw new Error(`git pull failed: ${stderrOf(err)}`);
+	}
 }
 
-async function push(cfg: Config): Promise<void> {
+async function push(cfg: Config, retry = true): Promise<void> {
 	try {
-		await git('push', remote(cfg), 'HEAD');
+		await git('push', await remote(cfg), 'HEAD');
 	} catch (err) {
-		const stderr = String((err as { stderr?: unknown }).stderr ?? '');
+		const stderr = stderrOf(err);
+		if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
+			core.info('Push rejected because the branch moved, pulling and pushing again.');
+			await pull(cfg);
+			return push(cfg, false);
+		}
 		if (/403|permission|denied/i.test(stderr)) {
 			core.error('Push rejected. Add this to your workflow:\n\npermissions:\n  contents: write');
 		}
@@ -75,17 +102,13 @@ async function push(cfg: Config): Promise<void> {
 }
 
 async function commit(cfg: Config, files: string[], message: string): Promise<void> {
+	if (!(await currentBranch())) {
+		throw new Error(
+			'Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true.',
+		);
+	}
 	if (files.length) await git('add', '--', ...files);
-	await git(
-		'-c',
-		`user.name=${cfg.committerName}`,
-		'-c',
-		`user.email=${cfg.committerEmail}`,
-		'commit',
-		...(files.length ? [] : ['--allow-empty']),
-		'-m',
-		message,
-	);
+	await git(...asCommitter(cfg), 'commit', ...(files.length ? [] : ['--allow-empty']), '-m', message);
 	await push(cfg);
 }
 
@@ -97,6 +120,14 @@ async function keepAlive(cfg: Config): Promise<void> {
 	}
 	core.info(`Last commit was ${Math.floor(daysSince)} days ago, making a keepalive commit.`);
 	await commit(cfg, [], cfg.dummyCommitMessage);
+}
+
+function renderEveryReadmeOrThrow(list: string, cfg: Config): { file: string; after: string }[] {
+	return cfg.readmePaths.flatMap((file) => {
+		const before = fs.readFileSync(file, 'utf8');
+		const after = replaceSection(before, list, cfg);
+		return after === before ? [] : [{ file, after }];
+	});
 }
 
 export async function run(): Promise<void> {
@@ -119,8 +150,8 @@ export async function run(): Promise<void> {
 			core.error(`${cfg.feeds[i]} failed: ${explainFeedError(result.reason, cfg)}`);
 		}
 	});
-	// Keep going with the feeds that worked, but fail the job so the broken feed gets noticed
-	if (results.some((r) => r.status === 'rejected')) core.setFailed('One or more feeds failed, see errors above.');
+	const anyFeedFailed = results.some((r) => r.status === 'rejected');
+	if (anyFeedFailed) core.setFailed('One or more feeds failed, see errors above.');
 
 	const posts = selectPosts(all, cfg);
 
@@ -132,6 +163,11 @@ export async function run(): Promise<void> {
 		return;
 	}
 
+	if (anyFeedFailed) {
+		core.info('A feed failed, so no README is updated or committed.');
+		return;
+	}
+
 	if (!cfg.skipCommit) await pull(cfg);
 
 	let changed: string[] = [];
@@ -139,15 +175,12 @@ export async function run(): Promise<void> {
 		// Still fall through to keepalive: a quiet blog is exactly when the schedule needs it
 		core.info('0 posts fetched, leaving the README alone.');
 	} else {
-		const list = renderList(posts, cfg);
-		changed = cfg.readmePaths.filter((file) => {
-			const before = fs.readFileSync(file, 'utf8');
-			const after = replaceSection(before, list, cfg);
-			if (after === before) return false;
+		const updates = renderEveryReadmeOrThrow(renderList(posts, cfg), cfg);
+		for (const { file, after } of updates) {
 			fs.writeFileSync(file, after);
 			core.info(`Updated ${file}`);
-			return true;
-		});
+		}
+		changed = updates.map((u) => u.file);
 	}
 
 	if (cfg.skipCommit) return;

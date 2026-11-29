@@ -41,3 +41,14 @@ test('defaults match action.yml when inputs are empty', () => {
 	assert.equal(cfg.tagName, 'BLOG-POST-LIST');
 	assert.equal(cfg.randSeed, 'someone/profile');
 });
+
+test('retry_wait_time accepts fractions of a second', () => {
+	assert.equal(config({ retry_wait_time: '0.5' }).retryWaitMs, 500);
+	assert.equal(config().retryWaitMs, 1000);
+});
+
+test('an unknown filter_dates value fails and lists the valid forms', () => {
+	for (const filter_dates of ['lastWeek', 'daysago/7/']) {
+		assert.throws(() => config({ filter_dates }), /daysAgo\/<number>\/.*currentMonth.*currentYear/);
+	}
+});

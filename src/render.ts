@@ -51,6 +51,12 @@ export function renderList(posts: Post[], cfg: Config): string {
 
 /** Swaps whatever sits between <!-- TAG:START --> and <!-- TAG:END --> for `list`. */
 export function replaceSection(readme: string, list: string, cfg: Config): string {
+	// A post carrying the marker would end the section early, and the README would grow on every run
+	if (list.includes(`<!-- ${cfg.tagName}:`)) {
+		throw new Error(
+			`A post contains the README marker "<!-- ${cfg.tagName}:", refusing to write. Check the feed, or keep HTML encoding on.`,
+		);
+	}
 	const start = `<!-- ${cfg.tagName}:START`;
 	const end = `<!-- ${cfg.tagName}:END`;
 	const startAt = readme.indexOf(start);
