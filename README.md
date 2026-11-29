@@ -63,17 +63,17 @@ Every input, with its default, is listed in [`action.yml`](action.yml).
 template: '$counter. [$title]($url) ($date)$newline'
 ```
 
-| Variable | Value |
-| --- | --- |
-| `$title`, `$url`, `$description` | from the feed item |
-| `$date` | publish date, formatted with `date_format` |
-| `$counter` | 1, 2, 3... |
-| `$feedName` | the matching entry in `feed_names` |
-| `$categories` | categories, joined by `categories_template` |
-| `$newline` | a line break |
-| `$emojiKey(a,b,c)` | cycles through the list by position |
-| `$randomEmoji(a,b,c)` | a stable pseudo-random pick per repo and position |
-| `$<name>` | any field declared in `custom_tags` |
+| Variable                         | Value                                             |
+| -------------------------------- | ------------------------------------------------- |
+| `$title`, `$url`, `$description` | from the feed item                                |
+| `$date`                          | publish date, formatted with `date_format`        |
+| `$counter`                       | 1, 2, 3...                                        |
+| `$feedName`                      | the matching entry in `feed_names`                |
+| `$categories`                    | categories, joined by `categories_template`       |
+| `$newline`                       | a line break                                      |
+| `$emojiKey(a,b,c)`               | cycles through the list by position               |
+| `$randomEmoji(a,b,c)`            | a stable pseudo-random pick per repo and position |
+| `$<name>`                        | any field declared in `custom_tags`               |
 
 Post text is inserted as-is, so a title that contains `$url` or `$&` stays exactly as written.
 
