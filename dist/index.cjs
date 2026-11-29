@@ -26556,12 +26556,16 @@ function readConfig(getInput2, env = process.env) {
 }
 
 // src/item-exec.ts
+var ItemExecError = class extends Error {
+};
 function runItemExec(code, post, customTags, item) {
   try {
     const itemExec = new Function("post", "customTags", "item", `${code};return post;`);
     return itemExec(post, customTags, item);
   } catch (err) {
-    throw new Error(`item_exec failed: ${err instanceof Error ? err.message : String(err)}`);
+    throw new ItemExecError(
+      `item_exec failed: ${err instanceof Error ? err.message : String(err)}`
+    );
   }
 }
 
@@ -27003,6 +27007,8 @@ function explainFeedError(err, cfg) {
   return `${message}. ${hint}`;
 }
 var stderrOf = (err) => err.stderr ?? "";
+var GitError = class extends Error {
+};
 async function remote(cfg) {
   const origin = await git("remote", "get-url", "origin");
   const url = URL.canParse(origin) ? new URL(origin) : void 0;
@@ -27031,7 +27037,7 @@ async function pull(cfg) {
       }
     );
   } catch (err) {
-    throw new Error(`git pull failed: ${stderrOf(err)}`);
+    throw new GitError(`git pull failed: ${stderrOf(err)}`);
   }
 }
 async function push(cfg, retry = true) {
@@ -27047,7 +27053,7 @@ async function push(cfg, retry = true) {
     if (/403|permission|denied/i.test(stderr)) {
       error("Push rejected. Add this to your workflow:\n\npermissions:\n  contents: write");
     }
-    throw new Error(`git push failed: ${stderr}`);
+    throw new GitError(`git push failed: ${stderr}`);
   }
 }
 async function commit(cfg, files, message) {

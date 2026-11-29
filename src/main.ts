@@ -59,6 +59,9 @@ function explainFeedError(err: unknown, cfg: Config): string {
 
 const stderrOf = (err: unknown) => (err as { stderr?: string }).stderr ?? '';
 
+// Holds git's stderr only, never the caught error or its message: those start with the command line, token URL included
+class GitError extends Error {}
+
 async function remote(cfg: Config): Promise<string> {
   const origin = await git('remote', 'get-url', 'origin');
   const url = URL.canParse(origin) ? new URL(origin) : undefined;
@@ -94,8 +97,7 @@ async function pull(cfg: Config): Promise<void> {
       },
     );
   } catch (err) {
-    // Not err.message: it starts with the command line, token URL included
-    throw new Error(`git pull failed: ${stderrOf(err)}`);
+    throw new GitError(`git pull failed: ${stderrOf(err)}`);
   }
 }
 
@@ -114,7 +116,7 @@ async function push(cfg: Config, retry = true): Promise<void> {
       core.error('Push rejected. Add this to your workflow:\n\npermissions:\n  contents: write');
     }
 
-    throw new Error(`git push failed: ${stderr}`);
+    throw new GitError(`git push failed: ${stderr}`);
   }
 }
 

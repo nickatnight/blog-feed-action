@@ -31,9 +31,6 @@ export default defineConfig(
   prettier,
   {
     rules: {
-      // wrapped errors drop the original on purpose: git errors carry the token URL, and
-      // explainFeedError prints any cause, which would repeat the item_exec message
-      'preserve-caught-error': 'off',
       // shortcut: core rule, deprecated for @stylistic/padding-line-between-statements; move there when ESLint removes it
       'padding-line-between-statements': [
         'error',
