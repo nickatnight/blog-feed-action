@@ -41,6 +41,7 @@ function renderItem(post: Post, index: number, cfg: Config): string {
         const pick = fn === 'emojiKey' ? index : hash(`${cfg.randSeed}${index}`);
         return choices[pick % choices.length];
       }
+
       return Object.hasOwn(vars, name) ? vars[name] : match;
     },
   );
@@ -50,6 +51,7 @@ export function renderList(posts: Post[], cfg: Config): string {
   if (cfg.template === 'default') {
     return posts.map((p) => `\n- [${p.title}](${p.url})`).join('') + (posts.length ? '\n' : '');
   }
+
   return posts.map((p, i) => renderItem(p, i, cfg)).join('');
 }
 
@@ -61,6 +63,7 @@ export function replaceSection(readme: string, list: string, cfg: Config): strin
       `A post contains the README marker "<!-- ${cfg.tagName}:", refusing to write. Check the feed, or keep HTML encoding on.`,
     );
   }
+
   const start = `<!-- ${cfg.tagName}:START`;
   const end = `<!-- ${cfg.tagName}:END`;
   const startAt = readme.indexOf(start);

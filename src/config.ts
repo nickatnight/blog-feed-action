@@ -32,6 +32,7 @@ function parseDateFilter(s: string): DateFilter | null {
       throw new Error(`filter_dates: expected daysAgo/<number>/, e.g. daysAgo/7/, got "${s}"`);
     return { kind: 'daysAgo', days: Number(days) };
   }
+
   if (s.includes('currentMonth')) return { kind: 'currentMonth' };
   if (s.includes('currentYear')) return { kind: 'currentYear' };
   if (s)

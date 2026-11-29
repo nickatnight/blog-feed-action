@@ -171,6 +171,7 @@ test('an untitled item logs a warning only when validation is on', (t) => {
     toPost(item({ title: '' }), cfg);
     return write.mock.calls.filter((c) => String(c.arguments[0]).startsWith('::warning::')).length;
   };
+
   const withValidation = warnings(config());
   const withoutValidation = warnings(config({ disable_item_validation: 'true' }));
   write.mock.restore();

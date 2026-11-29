@@ -54,12 +54,14 @@ function isComment(item: FeedItem, cfg: Config): boolean {
   } catch {
     return false;
   }
+
   const author = item.author ?? item.creator ?? '';
   for (const [platform, prefix] of cfg.commentFilters) {
     const domain = COMMENT_HOSTS[platform];
     if (!domain || (host !== domain && !host.endsWith(`.${domain}`))) continue;
     if (item.title.startsWith(prefix.replaceAll('$author', author))) return true;
   }
+
   return false;
 }
 
@@ -93,6 +95,7 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
       `"${item.title ?? item.link}" has no pubDate or dc:date. Set disable_sort or disable_item_validation.`,
     );
   }
+
   if (cfg.validate && !item.link) throw new Error(`"${item.title}" has no link.`);
 
   let title = item.title?.replace(/\s+/g, ' ').trim() ?? '';
@@ -128,8 +131,10 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
     } catch (err) {
       throw new Error(`item_exec failed: ${err instanceof Error ? err.message : err}`);
     }
+
     if (!post) return null;
   }
+
   // Last, so a custom tag named url or an item_exec edit is cleaned too
   post.url = markdownLinkUrl(String(post.url ?? ''));
 
@@ -137,9 +142,11 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
     for (const [key, value] of Object.entries(post)) {
       if (key !== 'url' && typeof value === 'string') post[key] = escapeHtml(value);
     }
+
     if (Array.isArray(post.categories))
       post.categories = post.categories.map((c) => escapeHtml(String(c)));
   }
+
   return post;
 }
 
@@ -157,6 +164,7 @@ export function feedPosts(
     if (feedName) post.feedName = feedName;
     posts.push(post);
   }
+
   return posts;
 }
 
@@ -188,5 +196,6 @@ export function selectPosts(posts: Post[], cfg: Config): Post[] {
   } else if (cfg.reverse) {
     out = out.toReversed();
   }
+
   return out.slice(0, cfg.maxPostCount);
 }

@@ -48,10 +48,12 @@ function explainFeedError(err: unknown, cfg: Config): string {
     const reason = cause && (cause.message || (cause as NodeJS.ErrnoException).code);
     return reason ? `${message} (${reason})` : message;
   }
+
   let hint = `The feed server answered HTTP ${status}. Check the URL, then check the site's feed setup or ask your blog platform.`;
   if (status === '503' || status === '403') {
     hint += ` If the site is behind Cloudflare or Akamai, allow the user agent "${cfg.userAgent}" or GitHub Actions IP ranges.`;
   }
+
   return `${message}. ${hint}`;
 }
 
@@ -107,9 +109,11 @@ async function push(cfg: Config, retry = true): Promise<void> {
       await pull(cfg);
       return push(cfg, false);
     }
+
     if (/403|permission|denied/i.test(stderr)) {
       core.error('Push rejected. Add this to your workflow:\n\npermissions:\n  contents: write');
     }
+
     throw new Error(`git push failed: ${stderr}`);
   }
 }
@@ -120,6 +124,7 @@ async function commit(cfg: Config, files: string[], message: string): Promise<vo
       'Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true.',
     );
   }
+
   if (files.length) await git('add', '--', ...files);
   await git(
     ...asCommitter(cfg),
@@ -139,6 +144,7 @@ async function keepAlive(cfg: Config): Promise<void> {
     );
     return;
   }
+
   core.info(`Last commit was ${Math.floor(daysSince)} days ago, making a keepalive commit.`);
   await commit(cfg, [], cfg.dummyCommitMessage);
 }
@@ -206,6 +212,7 @@ export async function run(): Promise<void> {
       fs.writeFileSync(file, after);
       core.info(`Updated ${file}`);
     }
+
     changed = updates.map((u) => u.file);
   }
 
