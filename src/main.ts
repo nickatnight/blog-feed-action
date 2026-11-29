@@ -120,12 +120,11 @@ async function keepAlive(cfg: Config): Promise<void> {
 }
 
 function renderEveryReadmeOrThrow(list: string, cfg: Config): { file: string; after: string }[] {
-	return cfg.readmePaths
-		.map((file) => {
-			const before = fs.readFileSync(file, 'utf8');
-			return { file, before, after: replaceSection(before, list, cfg) };
-		})
-		.filter((u) => u.after !== u.before);
+	return cfg.readmePaths.flatMap((file) => {
+		const before = fs.readFileSync(file, 'utf8');
+		const after = replaceSection(before, list, cfg);
+		return after === before ? [] : [{ file, after }];
+	});
 }
 
 export async function run(): Promise<void> {

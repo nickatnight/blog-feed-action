@@ -27037,10 +27037,11 @@ async function keepAlive(cfg) {
   await commit(cfg, [], cfg.dummyCommitMessage);
 }
 function renderEveryReadmeOrThrow(list2, cfg) {
-  return cfg.readmePaths.map((file) => {
+  return cfg.readmePaths.flatMap((file) => {
     const before = import_node_fs.default.readFileSync(file, "utf8");
-    return { file, before, after: replaceSection(before, list2, cfg) };
-  }).filter((u) => u.after !== u.before);
+    const after = replaceSection(before, list2, cfg);
+    return after === before ? [] : [{ file, after }];
+  });
 }
 async function run() {
   const cfg = readConfig((name) => getInput(name));
