@@ -26477,6 +26477,10 @@ var int = (s, fallback) => {
   const n = Number.parseInt(s, 10);
   return Number.isNaN(n) ? fallback : n;
 };
+var float = (s, fallback) => {
+  const n = Number.parseFloat(s);
+  return Number.isNaN(n) ? fallback : n;
+};
 function parseDateFilter(s) {
   if (s.includes("daysAgo")) {
     const days = /daysAgo\/(\d+)/.exec(s)?.[1];
@@ -26485,6 +26489,7 @@ function parseDateFilter(s) {
   }
   if (s.includes("currentMonth")) return { kind: "currentMonth" };
   if (s.includes("currentYear")) return { kind: "currentYear" };
+  if (s) throw new Error(`filter_dates: expected daysAgo/<number>/, currentMonth or currentYear, got "${s}"`);
   return null;
 }
 function readConfig(getInput2, env = process.env) {
@@ -26531,7 +26536,7 @@ function readConfig(getInput2, env = process.env) {
     userAgent: get("user_agent", "rss-parser"),
     accept: get("accept_header", "application/rss+xml"),
     retries: int(get("retry_count"), 0),
-    retryWaitMs: int(get("retry_wait_time"), 1) * 1e3,
+    retryWaitMs: float(get("retry_wait_time"), 1) * 1e3,
     outputOnly: flag("output_only"),
     skipCommit: flag("skip_commit"),
     keepalive: flag("enable_keepalive"),
@@ -26957,7 +26962,11 @@ async function fetchItems(parser, url, cfg) {
 function explainFeedError(err, cfg) {
   const message = err instanceof Error ? err.message : String(err);
   const status = /^Status code (\d+)/.exec(message)?.[1];
-  if (!status) return message;
+  if (!status) {
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause : void 0;
+    const reason = cause && (cause.message || cause.code);
+    return reason ? `${message} (${reason})` : message;
+  }
   let hint = `The feed server answered HTTP ${status}. Check the URL, then check the site's feed setup or ask your blog platform.`;
   if (status === "503" || status === "403") {
     hint += ` If the site is behind Cloudflare or Akamai, allow the user agent "${cfg.userAgent}" or GitHub Actions IP ranges.`;

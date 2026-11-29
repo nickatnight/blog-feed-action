@@ -245,3 +245,13 @@ test('with several readme_path files, one without markers leaves every file unch
 	assert.equal(localReadme(r), README);
 	assert.equal(fs.readFileSync(path.join(r.work, 'OTHER.md'), 'utf8'), 'no markers here\n');
 });
+
+test('a feed that cannot be reached logs the reason, not just "fetch failed"', async () => {
+	const closed = http.createServer();
+	await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+	const { port } = closed.address() as AddressInfo;
+	await new Promise((resolve) => closed.close(resolve));
+	const run = await action(repo(), { feed_list: `http://127.0.0.1:${port}/rss` });
+	assert.equal(run.code, 1);
+	assert.match(run.log, /ECONNREFUSED/);
+});

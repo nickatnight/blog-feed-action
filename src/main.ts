@@ -37,7 +37,13 @@ async function fetchItems(parser: Parser<object, FeedItem>, url: string, cfg: Co
 function explainFeedError(err: unknown, cfg: Config): string {
 	const message = err instanceof Error ? err.message : String(err);
 	const status = /^Status code (\d+)/.exec(message)?.[1];
-	if (!status) return message;
+	if (!status) {
+		// fetch says only "fetch failed" and keeps the reason (ECONNREFUSED, ENOTFOUND, TLS) in cause.
+		// For localhost the cause is an AggregateError with an empty message, so fall back to its code.
+		const cause = err instanceof Error && err.cause instanceof Error ? err.cause : undefined;
+		const reason = cause && (cause.message || (cause as NodeJS.ErrnoException).code);
+		return reason ? `${message} (${reason})` : message;
+	}
 	let hint = `The feed server answered HTTP ${status}. Check the URL, then check the site's feed setup or ask your blog platform.`;
 	if (status === '503' || status === '403') {
 		hint += ` If the site is behind Cloudflare or Akamai, allow the user agent "${cfg.userAgent}" or GitHub Actions IP ranges.`;
