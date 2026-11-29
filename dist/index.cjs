@@ -26484,19 +26484,24 @@ var float = (s, fallback) => {
 function parseDateFilter(s) {
   if (s.includes("daysAgo")) {
     const days = /daysAgo\/(\d+)/.exec(s)?.[1];
-    if (!days) throw new Error(`filter_dates: expected daysAgo/<number>/, e.g. daysAgo/7/, got "${s}"`);
+    if (!days)
+      throw new Error(`filter_dates: expected daysAgo/<number>/, e.g. daysAgo/7/, got "${s}"`);
     return { kind: "daysAgo", days: Number(days) };
   }
   if (s.includes("currentMonth")) return { kind: "currentMonth" };
   if (s.includes("currentYear")) return { kind: "currentYear" };
-  if (s) throw new Error(`filter_dates: expected daysAgo/<number>/, currentMonth or currentYear, got "${s}"`);
+  if (s)
+    throw new Error(
+      `filter_dates: expected daysAgo/<number>/, currentMonth or currentYear, got "${s}"`
+    );
   return null;
 }
 function readConfig(getInput2, env = process.env) {
   const get = (name, fallback = "") => getInput2(name).trim() || fallback;
   const flag = (name) => get(name) === "true";
   const feeds = list(get("feed_list"));
-  if (feeds.length === 0) throw new Error("feed_list is required: a comma separated list of feed URLs");
+  if (feeds.length === 0)
+    throw new Error("feed_list is required: a comma separated list of feed URLs");
   return {
     token: get("gh_token"),
     feeds,
@@ -26543,8 +26548,25 @@ function readConfig(getInput2, env = process.env) {
     commitMessage: get("commit_message", "Updated with the latest blog posts"),
     committerName: get("committer_username", "blog-post-bot"),
     committerEmail: get("committer_email", "blog-post-bot@example.com"),
-    dummyCommitMessage: get("dummy_commit_message", "Keepalive: no new posts, keeping scheduled workflows enabled")
+    dummyCommitMessage: get(
+      "dummy_commit_message",
+      "Keepalive: no new posts, keeping scheduled workflows enabled"
+    )
   };
+}
+
+// src/item-exec.ts
+var ItemExecError = class extends Error {
+};
+function runItemExec(code, post, customTags, item) {
+  try {
+    const itemExec = new Function("post", "customTags", "item", `${code};return post;`);
+    return itemExec(post, customTags, item);
+  } catch (err) {
+    throw new ItemExecError(
+      `item_exec failed: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
 }
 
 // src/posts.ts
@@ -26613,7 +26635,8 @@ function toPost(item, cfg) {
   if (cfg.validate && !item.link) throw new Error(`"${item.title}" has no link.`);
   let title = item.title?.replace(/\s+/g, " ").trim() ?? "";
   if (!title) {
-    if (cfg.validate || cfg.skipItemsWithoutTitle) warning(`Feed item without a title: ${item.link ?? "unknown link"}`);
+    if (cfg.validate || cfg.skipItemsWithoutTitle)
+      warning(`Feed item without a title: ${item.link ?? "unknown link"}`);
     if (cfg.skipItemsWithoutTitle) return null;
     title = item.link ? `[No Title] - ${item.link.split("/").pop() || "Post"}` : "Post without title";
   }
@@ -26629,11 +26652,7 @@ function toPost(item, cfg) {
   const date = dateOf(item);
   if (date) post.date = date;
   if (cfg.itemExec) {
-    try {
-      post = new Function("post", "customTags", "item", `${cfg.itemExec};return post;`)(post, customTags, item);
-    } catch (err) {
-      throw new Error(`item_exec failed: ${err instanceof Error ? err.message : err}`);
-    }
+    post = runItemExec(cfg.itemExec, post, customTags, item);
     if (!post) return null;
   }
   post.url = markdownLinkUrl(String(post.url ?? ""));
@@ -26641,7 +26660,8 @@ function toPost(item, cfg) {
     for (const [key, value] of Object.entries(post)) {
       if (key !== "url" && typeof value === "string") post[key] = escapeHtml(value);
     }
-    if (Array.isArray(post.categories)) post.categories = post.categories.map((c) => escapeHtml(String(c)));
+    if (Array.isArray(post.categories))
+      post.categories = post.categories.map((c) => escapeHtml(String(c)));
   }
   return post;
 }
@@ -26899,9 +26919,11 @@ function hash(s) {
   return h >>> 0;
 }
 var renderCategories = (categories, template) => template === "default" ? categories.join(", ") : categories.map((c) => template.replace(/\$category\b/g, () => c)).join("");
+var tagText = (value) => String(value);
 function renderItem(post, index, cfg) {
   const vars = {};
-  for (const tag of Object.keys(cfg.customTags)) vars[tag] = post[tag] == null ? "" : String(post[tag]);
+  for (const tag of Object.keys(cfg.customTags))
+    vars[tag] = post[tag] == null ? "" : tagText(post[tag]);
   Object.assign(vars, {
     title: post.title,
     url: post.url,
@@ -26912,14 +26934,17 @@ function renderItem(post, index, cfg) {
     categories: renderCategories(post.categories, cfg.categoriesTemplate),
     newline: "\n"
   });
-  return cfg.template.replace(TOKEN, (match, fn, args, name) => {
-    if (fn) {
-      const choices = args.split(",").map((s) => s.trim());
-      const pick = fn === "emojiKey" ? index : hash(`${cfg.randSeed}${index}`);
-      return choices[pick % choices.length];
+  return cfg.template.replace(
+    TOKEN,
+    (match, fn, args, name) => {
+      if (fn) {
+        const choices = args.split(",").map((s) => s.trim());
+        const pick = fn === "emojiKey" ? index : hash(`${cfg.randSeed}${index}`);
+        return choices[pick % choices.length];
+      }
+      return Object.hasOwn(vars, name) ? vars[name] : match;
     }
-    return Object.hasOwn(vars, name) ? vars[name] : match;
-  });
+  );
 }
 function renderList(posts, cfg) {
   if (cfg.template === "default") {
@@ -26939,7 +26964,8 @@ function replaceSection(readme, list2, cfg) {
   const startAt = readme.indexOf(start);
   const openEnd = startAt === -1 ? -1 : readme.indexOf("-->", startAt);
   const endAt = openEnd === -1 ? -1 : readme.indexOf(end, openEnd);
-  if (endAt === -1) throw new Error(`Couldn't find the comment tags in the README:
+  if (endAt === -1)
+    throw new Error(`Couldn't find the comment tags in the README:
 ${start} -->
 ${end} -->`);
   const nl = cfg.tagPreNewline ? "\n" : "";
@@ -26981,7 +27007,9 @@ function explainFeedError(err, cfg) {
   }
   return `${message}. ${hint}`;
 }
-var stderrOf = (err) => String(err.stderr ?? "");
+var stderrOf = (err) => err.stderr ?? "";
+var GitError = class extends Error {
+};
 async function remote(cfg) {
   const origin = await git("remote", "get-url", "origin");
   const url = URL.canParse(origin) ? new URL(origin) : void 0;
@@ -26992,16 +27020,25 @@ async function remote(cfg) {
   return url.href;
 }
 var currentBranch = () => git("branch", "--show-current");
-var asCommitter = (cfg) => ["-c", `user.name=${cfg.committerName}`, "-c", `user.email=${cfg.committerEmail}`];
+var asCommitter = (cfg) => [
+  "-c",
+  `user.name=${cfg.committerName}`,
+  "-c",
+  `user.email=${cfg.committerEmail}`
+];
 async function pull(cfg) {
   const branch = await currentBranch();
   if (!branch) return;
   try {
-    await execFileAsync("git", [...asCommitter(cfg), "pull", "--rebase", "--autostash", await remote(cfg), branch], {
-      env: { ...process.env, GIT_REFLOG_ACTION: "pull" }
-    });
+    await execFileAsync(
+      "git",
+      [...asCommitter(cfg), "pull", "--rebase", "--autostash", await remote(cfg), branch],
+      {
+        env: { ...process.env, GIT_REFLOG_ACTION: "pull" }
+      }
+    );
   } catch (err) {
-    throw new Error(`git pull failed: ${stderrOf(err)}`);
+    throw new GitError(`git pull failed: ${stderrOf(err)}`);
   }
 }
 async function push(cfg, retry = true) {
@@ -27017,7 +27054,7 @@ async function push(cfg, retry = true) {
     if (/403|permission|denied/i.test(stderr)) {
       error("Push rejected. Add this to your workflow:\n\npermissions:\n  contents: write");
     }
-    throw new Error(`git push failed: ${stderr}`);
+    throw new GitError(`git push failed: ${stderr}`);
   }
 }
 async function commit(cfg, files, message) {
@@ -27027,13 +27064,21 @@ async function commit(cfg, files, message) {
     );
   }
   if (files.length) await git("add", "--", ...files);
-  await git(...asCommitter(cfg), "commit", ...files.length ? [] : ["--allow-empty"], "-m", message);
+  await git(
+    ...asCommitter(cfg),
+    "commit",
+    ...files.length ? [] : ["--allow-empty"],
+    "-m",
+    message
+  );
   await push(cfg);
 }
 async function keepAlive(cfg) {
   const daysSince = (Date.now() - Number(await git("log", "-1", "--format=%ct")) * 1e3) / DAY_MS2;
   if (daysSince < KEEPALIVE_AFTER_DAYS) {
-    info(`No changes. Last commit was ${Math.floor(daysSince)} days ago, no keepalive needed.`);
+    info(
+      `No changes. Last commit was ${Math.floor(daysSince)} days ago, no keepalive needed.`
+    );
     return;
   }
   info(`Last commit was ${Math.floor(daysSince)} days ago, making a keepalive commit.`);
@@ -27053,7 +27098,9 @@ async function run() {
     customFields: { item: Object.entries(cfg.customTags).map(([name, field]) => [field, name]) }
   });
   const results = await Promise.allSettled(
-    cfg.feeds.map(async (url, i) => feedPosts(await fetchItems(parser, url, cfg), cfg.feedNames[i] ?? "", cfg))
+    cfg.feeds.map(
+      async (url, i) => feedPosts(await fetchItems(parser, url, cfg), cfg.feedNames[i] ?? "", cfg)
+    )
   );
   const all = [];
   results.forEach((result, i) => {
@@ -27069,7 +27116,10 @@ async function run() {
   const posts = selectPosts(all, cfg);
   if (cfg.outputOnly) {
     setOutput("results", posts);
-    import_node_fs.default.writeFileSync(import_node_path.default.join(import_node_os.default.tmpdir(), "blog_post_workflow_output.json"), JSON.stringify(posts));
+    import_node_fs.default.writeFileSync(
+      import_node_path.default.join(import_node_os.default.tmpdir(), "blog_post_workflow_output.json"),
+      JSON.stringify(posts)
+    );
     info("output_only: set the `results` output, README not touched.");
     return;
   }

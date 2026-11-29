@@ -63,17 +63,17 @@ Every input, with its default, is listed in [`action.yml`](action.yml).
 template: '$counter. [$title]($url) ($date)$newline'
 ```
 
-| Variable | Value |
-| --- | --- |
-| `$title`, `$url`, `$description` | from the feed item |
-| `$date` | publish date, formatted with `date_format` |
-| `$counter` | 1, 2, 3... |
-| `$feedName` | the matching entry in `feed_names` |
-| `$categories` | categories, joined by `categories_template` |
-| `$newline` | a line break |
-| `$emojiKey(a,b,c)` | cycles through the list by position |
-| `$randomEmoji(a,b,c)` | a stable pseudo-random pick per repo and position |
-| `$<name>` | any field declared in `custom_tags` |
+| Variable                         | Value                                             |
+| -------------------------------- | ------------------------------------------------- |
+| `$title`, `$url`, `$description` | from the feed item                                |
+| `$date`                          | publish date, formatted with `date_format`        |
+| `$counter`                       | 1, 2, 3...                                        |
+| `$feedName`                      | the matching entry in `feed_names`                |
+| `$categories`                    | categories, joined by `categories_template`       |
+| `$newline`                       | a line break                                      |
+| `$emojiKey(a,b,c)`               | cycles through the list by position               |
+| `$randomEmoji(a,b,c)`            | a stable pseudo-random pick per repo and position |
+| `$<name>`                        | any field declared in `custom_tags`               |
 
 Post text is inserted as-is, so a title that contains `$url` or `$&` stays exactly as written.
 
@@ -84,7 +84,14 @@ pnpm install
 pnpm build        # bundles to dist/index.cjs; commit it
 pnpm test         # node:test, runs the TypeScript directly; test/action.test.ts runs dist/, so build first
 pnpm typecheck
+pnpm lint         # ESLint with typescript-eslint; CI fails on any error
+pnpm format       # Prettier rewrites files in place
+pnpm format:check # what CI runs; fails on any unformatted file
 ```
+
+`.git-blame-ignore-revs` lists the commits that only reformatted code. GitHub's blame skips them. To skip them in local `git blame` too, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
+
+`package.json` installs TypeScript twice on purpose. `@typescript/native` is TypeScript 7 and provides `tsc` for `pnpm typecheck`. `typescript` is an alias for `@typescript/typescript6`, the TypeScript 6 API, and only typescript-eslint loads it. typescript-eslint does not support TypeScript 7, and TypeScript 7 has no JavaScript API. Do not change `typescript` back to `^7`, or `pnpm lint` fails with `typescript-eslint does not support TS 7.0`. Remove both aliases once typescript-eslint supports the TypeScript 7.1 API ([typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940)).
 
 Releases: commit the built `dist/`, tag `vX.Y.Z`, and move the `v1` tag to it.
 

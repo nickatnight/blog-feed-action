@@ -61,7 +61,7 @@ inputs:
     description: 'Truncate descriptions to this many characters'
     default: ''
   item_exec:
-    description: 'JavaScript run per post with `post`, `customTags` and `item` in scope. Set post = null to drop it. `require` is not defined; use process.getBuiltinModule(''fs'') for Node built-ins'
+    description: "JavaScript run per post with `post`, `customTags` and `item` in scope. Set post = null to drop it. `require` is not defined; use process.getBuiltinModule('fs') for Node built-ins"
     default: ''
   disable_html_encoding:
     description: 'Do not HTML-encode post fields. If a post then contains a marker comment of this section (<!-- comment_tag_name:...), the job fails and no README is changed'
