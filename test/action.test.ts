@@ -227,3 +227,21 @@ git -C '${other}' push -q origin main
 	assert.deepEqual(remoteLog(r), [COMMIT, 'concurrent push', 'init']);
 	assert.equal(remoteReadme(r), UPDATED);
 });
+
+test('when any feed fails: no README written, no commit, no push, no keepalive, and the job fails', async () => {
+	const r = repo({ date: OLD }); // old enough that a keepalive would fire if it ran
+	const run = await action(r, { feed_list: `${base}/rss,${base}/down` });
+	assert.equal(run.code, 1);
+	assert.equal(localReadme(r), README);
+	assert.deepEqual(localLog(r), ['init']);
+	assert.deepEqual(remoteLog(r), ['init']);
+});
+
+test('with several readme_path files, one without markers leaves every file unchanged', async () => {
+	const r = repo();
+	fs.writeFileSync(path.join(r.work, 'OTHER.md'), 'no markers here\n');
+	const run = await action(r, { feed_list: `${base}/rss`, readme_path: 'README.md,OTHER.md', skip_commit: 'true' });
+	assert.equal(run.code, 1);
+	assert.equal(localReadme(r), README);
+	assert.equal(fs.readFileSync(path.join(r.work, 'OTHER.md'), 'utf8'), 'no markers here\n');
+});

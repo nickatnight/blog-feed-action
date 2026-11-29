@@ -134,8 +134,8 @@ export async function run(): Promise<void> {
 			core.error(`${cfg.feeds[i]} failed: ${explainFeedError(result.reason, cfg)}`);
 		}
 	});
-	// Keep going with the feeds that worked, but fail the job so the broken feed gets noticed
-	if (results.some((r) => r.status === 'rejected')) core.setFailed('One or more feeds failed, see errors above.');
+	const failed = results.some((r) => r.status === 'rejected');
+	if (failed) core.setFailed('One or more feeds failed, see errors above.');
 
 	const posts = selectPosts(all, cfg);
 
@@ -147,6 +147,12 @@ export async function run(): Promise<void> {
 		return;
 	}
 
+	// A feed that is down for one run must not drop its posts from the README, and push that
+	if (failed) {
+		core.info('README not updated because a feed failed.');
+		return;
+	}
+
 	if (!cfg.skipCommit) await pull(cfg);
 
 	let changed: string[] = [];
@@ -155,14 +161,18 @@ export async function run(): Promise<void> {
 		core.info('0 posts fetched, leaving the README alone.');
 	} else {
 		const list = renderList(posts, cfg);
-		changed = cfg.readmePaths.filter((file) => {
-			const before = fs.readFileSync(file, 'utf8');
-			const after = replaceSection(before, list, cfg);
-			if (after === before) return false;
+		// Every file before writing any, so one without markers leaves all of them untouched
+		const updates = cfg.readmePaths
+			.map((file) => {
+				const before = fs.readFileSync(file, 'utf8');
+				return { file, before, after: replaceSection(before, list, cfg) };
+			})
+			.filter((u) => u.after !== u.before);
+		for (const { file, after } of updates) {
 			fs.writeFileSync(file, after);
 			core.info(`Updated ${file}`);
-			return true;
-		});
+		}
+		changed = updates.map((u) => u.file);
 	}
 
 	if (cfg.skipCommit) return;

@@ -27025,12 +27025,17 @@ async function run() {
       error(`${cfg.feeds[i]} failed: ${explainFeedError(result.reason, cfg)}`);
     }
   });
-  if (results.some((r) => r.status === "rejected")) setFailed("One or more feeds failed, see errors above.");
+  const failed = results.some((r) => r.status === "rejected");
+  if (failed) setFailed("One or more feeds failed, see errors above.");
   const posts = selectPosts(all, cfg);
   if (cfg.outputOnly) {
     setOutput("results", posts);
     import_node_fs.default.writeFileSync(import_node_path.default.join(import_node_os.default.tmpdir(), "blog_post_workflow_output.json"), JSON.stringify(posts));
     info("output_only: set the `results` output, README not touched.");
+    return;
+  }
+  if (failed) {
+    info("README not updated because a feed failed.");
     return;
   }
   if (!cfg.skipCommit) await pull(cfg);
@@ -27039,14 +27044,15 @@ async function run() {
     info("0 posts fetched, leaving the README alone.");
   } else {
     const list2 = renderList(posts, cfg);
-    changed = cfg.readmePaths.filter((file) => {
+    const updates = cfg.readmePaths.map((file) => {
       const before = import_node_fs.default.readFileSync(file, "utf8");
-      const after = replaceSection(before, list2, cfg);
-      if (after === before) return false;
+      return { file, before, after: replaceSection(before, list2, cfg) };
+    }).filter((u) => u.after !== u.before);
+    for (const { file, after } of updates) {
       import_node_fs.default.writeFileSync(file, after);
       info(`Updated ${file}`);
-      return true;
-    });
+    }
+    changed = updates.map((u) => u.file);
   }
   if (cfg.skipCommit) return;
   if (changed.length) await commit(cfg, changed, cfg.commitMessage);
