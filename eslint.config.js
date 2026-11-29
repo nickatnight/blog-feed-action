@@ -11,7 +11,6 @@ export default defineConfig(
     files: ['src/**/*.ts', 'test/**/*.ts'],
     languageOptions: { parserOptions: { projectService: true } },
     rules: {
-      // node:test runs top-level test() calls itself; awaiting them is not the documented pattern
       '@typescript-eslint/no-floating-promises': [
         'error',
         { allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: 'test' }] },
