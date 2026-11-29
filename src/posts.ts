@@ -69,8 +69,6 @@ function dateOf(item: FeedItem): Date | undefined {
 	return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
-// new URL drops newlines and encodes spaces and < >. ( ) would close the markdown link early.
-// Links new URL cannot parse (e.g. relative ones) get the same characters encoded here.
 function safeUrl(link = ''): string {
 	const trimmed = link.trim();
 	const url = URL.canParse(trimmed) ? new URL(trimmed).href : trimmed;
@@ -80,7 +78,7 @@ function safeUrl(link = ''): string {
 function inDateRange(item: FeedItem, cfg: Config, now: Date): boolean {
 	const f = cfg.dateFilter;
 	const d = dateOf(item);
-	if (!f || !d) return true; // a missing or unreadable date cannot be out of range
+	if (!f || !d) return true;
 	if (f.kind === 'daysAgo') return d.getTime() >= now.getTime() - f.days * DAY_MS;
 	const sameYear = d.getUTCFullYear() === now.getUTCFullYear();
 	return f.kind === 'currentYear' ? sameYear : sameYear && d.getUTCMonth() === now.getUTCMonth();
@@ -108,7 +106,7 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
 	let post: Post | null = {
 		title: truncate(title, cfg.titleMaxLength),
 		url: safeUrl(item.link),
-		description: truncate(item.content || item.summary || '', cfg.descriptionMaxLength), // Atom may have only <summary>
+		description: truncate(item.content || item.summary || '', cfg.descriptionMaxLength),
 		...customTags,
 		categories: categoryNames(item.categories),
 	};
@@ -146,7 +144,7 @@ export function feedPosts(items: FeedItem[], feedName: string, cfg: Config, now 
 }
 
 const byDate = (dir: number) => (a: Post, b: Post) => {
-	if (!a.date || !b.date) return Number(!a.date) - Number(!b.date); // undated posts go last
+	if (!a.date || !b.date) return Number(!a.date) - Number(!b.date);
 	return dir * (a.date.getTime() - b.date.getTime());
 };
 
@@ -155,7 +153,6 @@ export function selectPosts(posts: Post[], cfg: Config): Post[] {
 	let out = posts;
 	if (cfg.removeDuplicates) {
 		const seen = new Set<string>();
-		// Newest first, so the copy that survives is the latest one
 		const kept = new Set(
 			out.toSorted(byDate(-1)).filter((p) => {
 				const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);

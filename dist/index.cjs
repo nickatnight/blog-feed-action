@@ -26622,7 +26622,6 @@ function toPost(item, cfg) {
     title: truncate(title, cfg.titleMaxLength),
     url: safeUrl(item.link),
     description: truncate(item.content || item.summary || "", cfg.descriptionMaxLength),
-    // Atom may have only <summary>
     ...customTags,
     categories: categoryNames(item.categories)
   };

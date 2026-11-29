@@ -53,9 +53,7 @@ function explainFeedError(err: unknown, cfg: Config): string {
 
 async function remote(cfg: Config): Promise<string> {
 	const origin = await git('remote', 'get-url', 'origin');
-	// The checked-out repo, not GITHUB_REPOSITORY: a workflow may check out another repo (e.g. a profile README)
 	if (!cfg.token || !origin.startsWith('https://')) return 'origin';
-	// A URL instead of rewriting the origin remote, so the token never lands in .git/config
 	const url = new URL(origin);
 	url.username = 'x-access-token';
 	url.password = cfg.token;
@@ -64,13 +62,11 @@ async function remote(cfg: Config): Promise<string> {
 
 async function pull(cfg: Config): Promise<void> {
 	const branch = await git('branch', '--show-current');
-	// Fail before committing: pushing a detached HEAD fails with a git error that does not say what to change
 	if (!branch) {
 		throw new Error(
 			'Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true.',
 		);
 	}
-	// --autostash: an earlier step (e.g. another instance with skip_commit) may have left the README edited.
 	// GIT_REFLOG_ACTION: git pull otherwise writes its argv, token URL included, to .git/logs.
 	await execFileAsync('git', ['pull', '--rebase', '--autostash', await remote(cfg), branch], {
 		env: { ...process.env, GIT_REFLOG_ACTION: 'pull' },
@@ -82,7 +78,6 @@ async function push(cfg: Config, retry = true): Promise<void> {
 		await git('push', await remote(cfg), 'HEAD');
 	} catch (err) {
 		const stderr = String((err as { stderr?: unknown }).stderr ?? '');
-		// Someone pushed between our pull and push: rebase onto their commit and push once more
 		if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
 			core.info('Push rejected because the branch moved, pulling and pushing again.');
 			await pull(cfg);
@@ -153,7 +148,6 @@ export async function run(): Promise<void> {
 		return;
 	}
 
-	// A feed that is down for one run must not drop its posts from the README, and push that
 	if (failed) {
 		core.info('README not updated because a feed failed.');
 		return;
@@ -167,7 +161,6 @@ export async function run(): Promise<void> {
 		core.info('0 posts fetched, leaving the README alone.');
 	} else {
 		const list = renderList(posts, cfg);
-		// Every file before writing any, so one without markers leaves all of them untouched
 		const updates = cfg.readmePaths
 			.map((file) => {
 				const before = fs.readFileSync(file, 'utf8');

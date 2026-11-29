@@ -17,7 +17,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      # Before the tests: test/action.test.ts runs dist/index.cjs
       - run: pnpm build
       - run: pnpm coverage
       - uses: codecov/codecov-action@v5

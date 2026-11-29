@@ -8,8 +8,6 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-// Runs the committed bundle the way a workflow does: INPUT_* env vars, cwd in a checkout, a GITHUB_OUTPUT file.
-// CI runs `pnpm build` first, so this tests the code that ships.
 const DIST = path.join(import.meta.dirname, '..', 'dist', 'index.cjs');
 const FEED = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'feed.xml'), 'utf8');
 const EMPTY_FEED = '<?xml version="1.0"?><rss version="2.0"><channel><title>Empty</title></channel></rss>';
@@ -18,9 +16,8 @@ const UPDATED =
 	'# Me\n<!-- BLOG-POST-LIST:START -->\n- [Newer post](https://blog.example.com/newer)\n- [Older post](https://blog.example.com/older)\n<!-- BLOG-POST-LIST:END -->\n';
 const COMMIT = 'Updated with the latest blog posts';
 const KEEPALIVE = 'Keepalive: no new posts, keeping scheduled workflows enabled';
-const OLD = '2020-01-01T00:00:00Z'; // well past the 50-day keepalive threshold
+const OLD = '2020-01-01T00:00:00Z';
 
-// The runner fills these from action.yml; config.ts has no fallback for them
 const DEFAULTS = {
 	enable_keepalive: 'true',
 	filter_comments: 'stackoverflow/Comment by $author/,stackexchange/Comment by $author/',
@@ -29,14 +26,13 @@ const DEFAULTS = {
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blog-feed-action-test-'));
 const emptyConfig = path.join(root, 'gitconfig');
 fs.writeFileSync(emptyConfig, '');
-// Keep the developer's git config (signing, hooks) and any CI GITHUB_*/INPUT_* vars out of every run
 const cleanEnv = {
 	...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(INPUT_|GITHUB_|RUNNER_|GIT_)/.test(k))),
 	// Empty, not absent (node re-adds an absent one): coverage of the 1 MB bundle would swamp the src/ report
 	NODE_V8_COVERAGE: '',
 	GIT_CONFIG_GLOBAL: emptyConfig,
 	GIT_CONFIG_NOSYSTEM: '1',
-	GIT_TERMINAL_PROMPT: '0', // a wrong remote URL fails instead of waiting for a password
+	GIT_TERMINAL_PROMPT: '0',
 };
 const identity = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.com' };
 
@@ -63,7 +59,6 @@ const git = (cwd: string, args: string[], env: Record<string, string> = {}) =>
 type Repo = { dir: string; remote: string; work: string };
 let repos = 0;
 
-/** A bare origin and a clone of it on main, holding one commit with the README. */
 function repo({ readme = README, date }: { readme?: string; date?: string } = {}): Repo {
 	const dir = path.join(root, String(repos++));
 	const remote = path.join(dir, 'remote.git');
@@ -84,7 +79,6 @@ const remoteLog = (r: Repo) => git(r.remote, ['log', '--format=%s', 'main']).tri
 const localReadme = (r: Repo) => fs.readFileSync(path.join(r.work, 'README.md'), 'utf8');
 const localLog = (r: Repo) => git(r.work, ['log', '--format=%s']).trim().split('\n');
 
-/** A second clone of the remote, for pushes that happen behind the action's back. */
 function otherClone(r: Repo): string {
 	const other = path.join(r.dir, 'other');
 	git(r.dir, ['clone', '-q', r.remote, other]);
@@ -104,7 +98,6 @@ function action(r: Repo, inputs: Record<string, string>, env: Record<string, str
 	fs.writeFileSync(output, '');
 	const vars = Object.entries({ ...DEFAULTS, ...inputs }).map(([k, v]) => [`INPUT_${k.toUpperCase()}`, v]);
 	const childEnv = { ...cleanEnv, TMPDIR: r.dir, GITHUB_OUTPUT: output, ...Object.fromEntries(vars), ...env };
-	// Async: the feed server lives in this process and must keep answering while the action runs
 	return new Promise((resolve) => {
 		execFile(process.execPath, [DIST], { cwd: r.work, env: childEnv }, (err, stdout, stderr) => {
 			const results = /^results<<(.+)\n([\s\S]*?)\n\1$/m.exec(fs.readFileSync(output, 'utf8'))?.[2];
@@ -149,7 +142,6 @@ test('keepalive: zero posts after 50 quiet days pushes one empty commit, then no
 
 test('pushes to the checked-out origin, not to GITHUB_REPOSITORY', async () => {
 	const r = repo();
-	// The workflow repo checked out a different repo (a profile README) with a PAT
 	const workflowRepo = path.join(r.dir, 'me', 'automation.git');
 	git(r.dir, ['init', '-q', '--bare', '-b', 'main', workflowRepo]);
 	const seed = path.join(r.dir, 'seed');
@@ -173,14 +165,11 @@ test('an https origin gets the token for pull and push, and the token is never w
 	const token = 'fake-token-3f9a1c';
 	const host = 'git.example.test';
 	git(r.work, ['remote', 'set-url', 'origin', `https://${host}/me/me.git`]);
-	// Only the URL with the token injected is routed to the local bare repo, so a push without the token fails.
-	// The token sits in this file, outside .git.
 	const gitConfig = path.join(r.dir, 'gitconfig');
 	fs.writeFileSync(
 		gitConfig,
 		`[url "${pathToFileURL(r.remote).href}"]\n\tinsteadOf = https://x-access-token:${token}@${host}/me/me.git\n`,
 	);
-	// Remote and checkout have both moved on, so the pull has to rebase
 	const other = otherClone(r);
 	git(other, ['commit', '-q', '--allow-empty', '-m', 'pushed elsewhere']);
 	git(other, ['push', '-q', 'origin', 'main']);
@@ -210,7 +199,6 @@ test('a push that loses a race is rebased onto the new remote commit and pushed 
 	const r = repo();
 	const other = otherClone(r);
 	const once = path.join(r.dir, 'raced');
-	// Right after the action commits, someone else pushes to main
 	fs.writeFileSync(
 		path.join(r.work, '.git', 'hooks', 'post-commit'),
 		`#!/bin/sh
@@ -229,7 +217,7 @@ git -C '${other}' push -q origin main
 });
 
 test('when any feed fails: no README written, no commit, no push, no keepalive, and the job fails', async () => {
-	const r = repo({ date: OLD }); // old enough that a keepalive would fire if it ran
+	const r = repo({ date: OLD });
 	const run = await action(r, { feed_list: `${base}/rss,${base}/down` });
 	assert.equal(run.code, 1);
 	assert.equal(localReadme(r), README);
