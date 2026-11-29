@@ -112,9 +112,12 @@ function action(r: Repo, inputs: Record<string, string>, env: Record<string, str
 	const vars = Object.entries({ ...ACTION_YML_DEFAULTS, ...inputs }).map(([k, v]) => [`INPUT_${k.toUpperCase()}`, v]);
 	const childEnv = { ...cleanEnv, TMPDIR: r.dir, GITHUB_OUTPUT: output, ...Object.fromEntries(vars), ...env };
 	return new Promise((resolve) => {
-		execFile(process.execPath, [DIST], { cwd: r.work, env: childEnv }, (err, stdout, stderr) => {
+		execFile(process.execPath, [DIST], { cwd: r.work, env: childEnv, timeout: 60_000 }, (err, stdout, stderr) => {
 			const results = /^results<<(.+)\n([\s\S]*?)\n\1$/m.exec(fs.readFileSync(output, 'utf8'))?.[2];
-			resolve({ code: err ? Number(err.code) : 0, log: stdout + stderr, results: results && JSON.parse(results) });
+			// A run killed by the timeout or a signal has no exit code; -1 keeps it from reading as success
+			const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
+			const log = stdout + stderr + (err?.signal ? `\nkilled by ${err.signal}` : '');
+			resolve({ code, log, results: results && JSON.parse(results) });
 		});
 	});
 }
@@ -192,13 +195,16 @@ async function gitTraceWithToken(origin: string): Promise<string> {
 	const r = repo();
 	git(r.work, ['remote', 'set-url', 'origin', origin]);
 	const trace = path.join(r.dir, 'git-trace');
-	await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, { GITHUB_SERVER_URL: SERVER, GIT_TRACE: trace });
+	// GIT_SSH_COMMAND=false: an ssh origin fails at once instead of trying the network
+	const env = { GITHUB_SERVER_URL: SERVER, GIT_TRACE: trace, GIT_SSH_COMMAND: 'false' };
+	await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, env);
 	return fs.readFileSync(trace, 'utf8');
 }
 
 test('the token is not given to git for an origin other than https on the GitHub server', async () => {
 	assert.equal((await gitTraceWithToken(`${SERVER}/me/me.git`)).includes(TOKEN), true); // the trace can see the token
-	for (const origin of ['https://mirror.example.test/me/me.git']) {
+	const others = ['https://mirror.example.test/me/me.git', 'http://git.example.test/me/me.git', 'git@git.example.test:me/me.git'];
+	for (const origin of others) {
 		const trace = await gitTraceWithToken(origin);
 		assert.match(trace, /git pull/, origin);
 		assert.equal(trace.includes(TOKEN), false, origin);
@@ -286,7 +292,8 @@ test('a feed that cannot be reached logs the reason, not just "fetch failed"', a
 	await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
 	const { port } = closed.address() as AddressInfo;
 	await new Promise((resolve) => closed.close(resolve));
-	const run = await action(repo(), { feed_list: `http://127.0.0.1:${port}/rss` });
+	// localhost, not 127.0.0.1: Node then reports an AggregateError whose message is empty but whose code is set
+	const run = await action(repo(), { feed_list: `http://localhost:${port}/rss` });
 	assert.equal(run.code, 1);
 	assert.match(run.log, /ECONNREFUSED/);
 });

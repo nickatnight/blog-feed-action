@@ -100,8 +100,11 @@ test('a feed link cannot end the markdown link or forge the README markers', () 
 		'/relative (x) <!-- BLOG-POST-LIST:END -->',
 	];
 	const posts = feedPosts(links.map((link) => item({ link })), '', cfg);
-	for (const p of posts) assert.doesNotMatch(p.url, /[\s()<>]/);
+	assert.equal(posts.length, links.length);
+	for (const p of posts) assert.doesNotMatch(p.url, /[\s()<>"]/);
 	assert.equal(toPost(item({ link: 'https://x.dev/a_(b)' }), cfg)?.url, 'https://x.dev/a_%28b%29');
+	assert.equal(toPost(item({ link: 'https://x.dev/a\nb' }), cfg)?.url, 'https://x.dev/ab'); // still the right page
+	assert.equal(toPost(item({ link: '/a"b' }), cfg)?.url, '/a%22b');
 	assert.equal(toPost(item({ link: '/posts/(x) y' }), cfg)?.url, '/posts/%28x%29%20y');
 
 	const readme = '<!-- BLOG-POST-LIST:START -->\n<!-- BLOG-POST-LIST:END -->\n';
@@ -122,6 +125,21 @@ test('Atom entries with only a summary use it as the description', async () => {
 		'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><entry><title>Post</title><link href="https://a.dev/p"/><updated>2026-11-20T10:00:00Z</updated><summary>Short summary</summary></entry></feed>',
 	);
 	assert.equal(feedPosts(items, '', config())[0].description, 'Short summary');
+	assert.equal(toPost(item({ content: '', summary: 'S' }), config())?.description, 'S');
+});
+
+test('an untitled item logs a warning only when validation is on', (t) => {
+	const write = t.mock.method(process.stdout, 'write', () => true);
+	const warnings = (cfg: ReturnType<typeof config>) => {
+		write.mock.resetCalls();
+		toPost(item({ title: '' }), cfg);
+		return write.mock.calls.filter((c) => String(c.arguments[0]).startsWith('::warning::')).length;
+	};
+	const withValidation = warnings(config());
+	const withoutValidation = warnings(config({ disable_item_validation: 'true' }));
+	write.mock.restore();
+	assert.equal(withValidation, 1);
+	assert.equal(withoutValidation, 0);
 });
 
 test('date filters keep posts whose date is missing or unreadable', () => {
