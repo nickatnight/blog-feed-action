@@ -16,9 +16,9 @@ const UPDATED =
 	'# Me\n<!-- BLOG-POST-LIST:START -->\n- [Newer post](https://blog.example.com/newer)\n- [Older post](https://blog.example.com/older)\n<!-- BLOG-POST-LIST:END -->\n';
 const COMMIT = 'Updated with the latest blog posts';
 const KEEPALIVE = 'Keepalive: no new posts, keeping scheduled workflows enabled';
-const OLD = '2020-01-01T00:00:00Z';
+const PAST_KEEPALIVE_THRESHOLD = '2020-01-01T00:00:00Z';
 
-const DEFAULTS = {
+const ACTION_YML_DEFAULTS = {
 	enable_keepalive: 'true',
 	filter_comments: 'stackoverflow/Comment by $author/,stackexchange/Comment by $author/',
 };
@@ -96,7 +96,7 @@ type Run = { code: number; log: string; results?: unknown };
 function action(r: Repo, inputs: Record<string, string>, env: Record<string, string> = {}): Promise<Run> {
 	const output = path.join(r.dir, 'github_output');
 	fs.writeFileSync(output, '');
-	const vars = Object.entries({ ...DEFAULTS, ...inputs }).map(([k, v]) => [`INPUT_${k.toUpperCase()}`, v]);
+	const vars = Object.entries({ ...ACTION_YML_DEFAULTS, ...inputs }).map(([k, v]) => [`INPUT_${k.toUpperCase()}`, v]);
 	const childEnv = { ...cleanEnv, TMPDIR: r.dir, GITHUB_OUTPUT: output, ...Object.fromEntries(vars), ...env };
 	return new Promise((resolve) => {
 		execFile(process.execPath, [DIST], { cwd: r.work, env: childEnv }, (err, stdout, stderr) => {
@@ -130,7 +130,7 @@ test('output_only sets the results output and leaves the README and remote alone
 });
 
 test('keepalive: zero posts after 50 quiet days pushes one empty commit, then nothing', async () => {
-	const r = repo({ date: OLD });
+	const r = repo({ date: PAST_KEEPALIVE_THRESHOLD });
 	const first = await action(r, { feed_list: `${base}/empty` });
 	assert.equal(first.code, 0, first.log);
 	assert.deepEqual(remoteLog(r), [KEEPALIVE, 'init']);
@@ -165,9 +165,9 @@ test('an https origin gets the token for pull and push, and the token is never w
 	const token = 'fake-token-3f9a1c';
 	const host = 'git.example.test';
 	git(r.work, ['remote', 'set-url', 'origin', `https://${host}/me/me.git`]);
-	const gitConfig = path.join(r.dir, 'gitconfig');
+	const tokenOnlyRoute = path.join(r.dir, 'gitconfig');
 	fs.writeFileSync(
-		gitConfig,
+		tokenOnlyRoute,
 		`[url "${pathToFileURL(r.remote).href}"]\n\tinsteadOf = https://x-access-token:${token}@${host}/me/me.git\n`,
 	);
 	const other = otherClone(r);
@@ -178,7 +178,7 @@ test('an https origin gets the token for pull and push, and the token is never w
 	const run = await action(
 		r,
 		{ feed_list: `${base}/rss`, gh_token: token },
-		{ GIT_CONFIG_GLOBAL: gitConfig, GITHUB_REPOSITORY: 'me/me', GITHUB_SERVER_URL: `https://${host}` },
+		{ GIT_CONFIG_GLOBAL: tokenOnlyRoute, GITHUB_REPOSITORY: 'me/me', GITHUB_SERVER_URL: `https://${host}` },
 	);
 	assert.equal(run.code, 0, run.log);
 	assert.deepEqual(remoteLog(r), [COMMIT, 'earlier step', 'pushed elsewhere', 'init']);
@@ -217,7 +217,7 @@ git -C '${other}' push -q origin main
 });
 
 test('when any feed fails: no README written, no commit, no push, no keepalive, and the job fails', async () => {
-	const r = repo({ date: OLD });
+	const r = repo({ date: PAST_KEEPALIVE_THRESHOLD });
 	const run = await action(r, { feed_list: `${base}/rss,${base}/down` });
 	assert.equal(run.code, 1);
 	assert.equal(localReadme(r), README);
