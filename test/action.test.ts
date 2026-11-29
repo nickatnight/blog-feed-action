@@ -195,6 +195,21 @@ test('a detached HEAD fails before committing and says to check out a branch', a
 	assert.deepEqual(remoteLog(r), ['init']);
 });
 
+test('a detached HEAD with nothing to commit succeeds, and fails when a keepalive is due', async () => {
+	const quiet = repo();
+	git(quiet.work, ['checkout', '-q', '--detach']);
+	const nothing = await action(quiet, { feed_list: `${base}/empty` });
+	assert.equal(nothing.code, 0, nothing.log);
+	assert.deepEqual(remoteLog(quiet), ['init']);
+
+	const stale = repo({ date: PAST_KEEPALIVE_THRESHOLD });
+	git(stale.work, ['checkout', '-q', '--detach']);
+	const keepalive = await action(stale, { feed_list: `${base}/empty` });
+	assert.equal(keepalive.code, 1);
+	assert.match(keepalive.log, /detached HEAD.*check out a branch/i);
+	assert.deepEqual(remoteLog(stale), ['init']);
+});
+
 test('a push that loses a race is rebased onto the new remote commit and pushed once more', async () => {
 	const r = repo();
 	const other = otherClone(r);

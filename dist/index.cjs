@@ -26983,16 +26983,10 @@ async function remote(cfg) {
   url.password = cfg.token;
   return url.href;
 }
-async function currentBranchOrThrow() {
-  const branch = await git("branch", "--show-current");
-  if (!branch) {
-    throw new Error(
-      "Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true."
-    );
-  }
-  return branch;
-}
-async function pull(cfg, branch) {
+var currentBranch = () => git("branch", "--show-current");
+async function pull(cfg) {
+  const branch = await currentBranch();
+  if (!branch) return;
   await execFileAsync("git", ["pull", "--rebase", "--autostash", await remote(cfg), branch], {
     env: { ...process.env, GIT_REFLOG_ACTION: "pull" }
   });
@@ -27004,7 +26998,7 @@ async function push(cfg, retry = true) {
     const stderr = String(err.stderr ?? "");
     if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
       info("Push rejected because the branch moved, pulling and pushing again.");
-      await pull(cfg, await currentBranchOrThrow());
+      await pull(cfg);
       return push(cfg, false);
     }
     if (/403|permission|denied/i.test(stderr)) {
@@ -27014,6 +27008,11 @@ async function push(cfg, retry = true) {
   }
 }
 async function commit(cfg, files, message) {
+  if (!await currentBranch()) {
+    throw new Error(
+      "Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true."
+    );
+  }
   if (files.length) await git("add", "--", ...files);
   await git(
     "-c",
@@ -27074,7 +27073,7 @@ async function run() {
     info("A feed failed, so no README is updated or committed.");
     return;
   }
-  if (!cfg.skipCommit) await pull(cfg, await currentBranchOrThrow());
+  if (!cfg.skipCommit) await pull(cfg);
   let changed = [];
   if (posts.length === 0) {
     info("0 posts fetched, leaving the README alone.");

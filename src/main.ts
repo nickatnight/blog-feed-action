@@ -60,17 +60,12 @@ async function remote(cfg: Config): Promise<string> {
 	return url.href;
 }
 
-async function currentBranchOrThrow(): Promise<string> {
-	const branch = await git('branch', '--show-current');
-	if (!branch) {
-		throw new Error(
-			'Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true.',
-		);
-	}
-	return branch;
-}
+const currentBranch = () => git('branch', '--show-current'); // '' on a detached HEAD
 
-async function pull(cfg: Config, branch: string): Promise<void> {
+async function pull(cfg: Config): Promise<void> {
+	const branch = await currentBranch();
+	if (!branch) return; // nothing to rebase onto; commit() refuses to commit on a detached HEAD
+	// --autostash: an earlier step (e.g. another instance with skip_commit) may have left the README edited.
 	// GIT_REFLOG_ACTION: git pull otherwise writes its argv, token URL included, to .git/logs.
 	await execFileAsync('git', ['pull', '--rebase', '--autostash', await remote(cfg), branch], {
 		env: { ...process.env, GIT_REFLOG_ACTION: 'pull' },
@@ -84,7 +79,7 @@ async function push(cfg: Config, retry = true): Promise<void> {
 		const stderr = String((err as { stderr?: unknown }).stderr ?? '');
 		if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
 			core.info('Push rejected because the branch moved, pulling and pushing again.');
-			await pull(cfg, await currentBranchOrThrow());
+			await pull(cfg);
 			return push(cfg, false);
 		}
 		if (/403|permission|denied/i.test(stderr)) {
@@ -95,6 +90,11 @@ async function push(cfg: Config, retry = true): Promise<void> {
 }
 
 async function commit(cfg: Config, files: string[], message: string): Promise<void> {
+	if (!(await currentBranch())) {
+		throw new Error(
+			'Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true.',
+		);
+	}
 	if (files.length) await git('add', '--', ...files);
 	await git(
 		'-c',
@@ -165,7 +165,7 @@ export async function run(): Promise<void> {
 		return;
 	}
 
-	if (!cfg.skipCommit) await pull(cfg, await currentBranchOrThrow());
+	if (!cfg.skipCommit) await pull(cfg);
 
 	let changed: string[] = [];
 	if (posts.length === 0) {
