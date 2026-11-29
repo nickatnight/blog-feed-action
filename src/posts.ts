@@ -69,10 +69,12 @@ function dateOf(item: FeedItem): Date | undefined {
 	return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
-function safeUrl(link = ''): string {
+const PARENS: Record<string, string> = { '(': '%28', ')': '%29' }; // encodeURIComponent leaves ( ) as they are
+
+function markdownLinkUrl(link = ''): string {
 	const trimmed = link.trim();
 	const url = URL.canParse(trimmed) ? new URL(trimmed).href : trimmed;
-	return url.replace(/[\s()<>"]/g, (c) => (c === '(' ? '%28' : c === ')' ? '%29' : encodeURIComponent(c)));
+	return url.replace(/[\s()<>"]/g, (c) => PARENS[c] ?? encodeURIComponent(c));
 }
 
 function inDateRange(item: FeedItem, cfg: Config, now: Date): boolean {
@@ -105,7 +107,7 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
 
 	let post: Post | null = {
 		title: truncate(title, cfg.titleMaxLength),
-		url: safeUrl(item.link),
+		url: markdownLinkUrl(item.link),
 		description: truncate(item.content || item.summary || '', cfg.descriptionMaxLength),
 		...customTags,
 		categories: categoryNames(item.categories),
@@ -143,28 +145,31 @@ export function feedPosts(items: FeedItem[], feedName: string, cfg: Config, now 
 	return posts;
 }
 
-const byDate = (dir: number) => (a: Post, b: Post) => {
-	if (!a.date || !b.date) return Number(!a.date) - Number(!b.date);
-	return dir * (a.date.getTime() - b.date.getTime());
+const byDateUndatedLast = (dir: 1 | -1) => (a: Post, b: Post) => {
+	if (a.date && b.date) return dir * (a.date.getTime() - b.date.getTime());
+	if (a.date) return -1;
+	if (b.date) return 1;
+	return 0;
 };
+
+function dedupeKeepingNewest(posts: Post[]): Post[] {
+	const seen = new Set<string>();
+	const newestCopies = new Set(
+		posts.toSorted(byDateUndatedLast(-1)).filter((p) => {
+			const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
+			if (keys.some((k) => seen.has(k))) return false;
+			for (const k of keys) seen.add(k);
+			return true;
+		}),
+	);
+	return posts.filter((p) => newestCopies.has(p));
+}
 
 /** All feeds combined -> the final list: dedupe, order, cap. */
 export function selectPosts(posts: Post[], cfg: Config): Post[] {
-	let out = posts;
-	if (cfg.removeDuplicates) {
-		const seen = new Set<string>();
-		const kept = new Set(
-			out.toSorted(byDate(-1)).filter((p) => {
-				const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
-				if (keys.some((k) => seen.has(k))) return false;
-				for (const k of keys) seen.add(k);
-				return true;
-			}),
-		);
-		out = out.filter((p) => kept.has(p));
-	}
+	let out = cfg.removeDuplicates ? dedupeKeepingNewest(posts) : posts;
 	if (cfg.sort) {
-		out = out.toSorted(byDate(cfg.sortOrder === 'asc' ? 1 : -1));
+		out = out.toSorted(byDateUndatedLast(cfg.sortOrder === 'asc' ? 1 : -1));
 	} else if (cfg.reverse) {
 		out = out.toReversed();
 	}

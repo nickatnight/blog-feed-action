@@ -10731,7 +10731,7 @@ var require_mock_utils = __commonJS({
       }
       return true;
     }
-    function safeUrl2(path2) {
+    function safeUrl(path2) {
       if (typeof path2 !== "string") {
         return path2;
       }
@@ -10765,8 +10765,8 @@ var require_mock_utils = __commonJS({
     }
     function getMockDispatch(mockDispatches, key) {
       const basePath = key.query ? buildURL(key.path, key.query) : key.path;
-      const resolvedPath = typeof basePath === "string" ? safeUrl2(basePath) : basePath;
-      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path2 }) => matchValue(safeUrl2(path2), resolvedPath));
+      const resolvedPath = typeof basePath === "string" ? safeUrl(basePath) : basePath;
+      let matchedMockDispatches = mockDispatches.filter(({ consumed }) => !consumed).filter(({ path: path2 }) => matchValue(safeUrl(path2), resolvedPath));
       if (matchedMockDispatches.length === 0) {
         throw new MockNotMatchedError(`Mock dispatch not matched for path '${resolvedPath}'`);
       }
@@ -26590,10 +26590,11 @@ function dateOf(item) {
   const d = new Date((item.isoDate ?? item.pubDate ?? "").trim());
   return Number.isNaN(d.getTime()) ? void 0 : d;
 }
-function safeUrl(link = "") {
+var PARENS = { "(": "%28", ")": "%29" };
+function markdownLinkUrl(link = "") {
   const trimmed = link.trim();
   const url = URL.canParse(trimmed) ? new URL(trimmed).href : trimmed;
-  return url.replace(/[\s()<>"]/g, (c) => c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c));
+  return url.replace(/[\s()<>"]/g, (c) => PARENS[c] ?? encodeURIComponent(c));
 }
 function inDateRange(item, cfg, now) {
   const f = cfg.dateFilter;
@@ -26620,7 +26621,7 @@ function toPost(item, cfg) {
   for (const name of Object.keys(cfg.customTags)) if (item[name]) customTags[name] = item[name];
   let post = {
     title: truncate(title, cfg.titleMaxLength),
-    url: safeUrl(item.link),
+    url: markdownLinkUrl(item.link),
     description: truncate(item.content || item.summary || "", cfg.descriptionMaxLength),
     ...customTags,
     categories: categoryNames(item.categories)
@@ -26654,26 +26655,28 @@ function feedPosts(items, feedName, cfg, now = /* @__PURE__ */ new Date()) {
   }
   return posts;
 }
-var byDate = (dir) => (a, b) => {
-  if (!a.date || !b.date) return Number(!a.date) - Number(!b.date);
-  return dir * (a.date.getTime() - b.date.getTime());
+var byDateUndatedLast = (dir) => (a, b) => {
+  if (a.date && b.date) return dir * (a.date.getTime() - b.date.getTime());
+  if (a.date) return -1;
+  if (b.date) return 1;
+  return 0;
 };
+function dedupeKeepingNewest(posts) {
+  const seen = /* @__PURE__ */ new Set();
+  const newestCopies = new Set(
+    posts.toSorted(byDateUndatedLast(-1)).filter((p) => {
+      const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
+      if (keys.some((k) => seen.has(k))) return false;
+      for (const k of keys) seen.add(k);
+      return true;
+    })
+  );
+  return posts.filter((p) => newestCopies.has(p));
+}
 function selectPosts(posts, cfg) {
-  let out = posts;
-  if (cfg.removeDuplicates) {
-    const seen = /* @__PURE__ */ new Set();
-    const kept = new Set(
-      out.toSorted(byDate(-1)).filter((p) => {
-        const keys = [`t:${p.title}`, `d:${p.description}`].filter((k) => k.length > 2);
-        if (keys.some((k) => seen.has(k))) return false;
-        for (const k of keys) seen.add(k);
-        return true;
-      })
-    );
-    out = out.filter((p) => kept.has(p));
-  }
+  let out = cfg.removeDuplicates ? dedupeKeepingNewest(posts) : posts;
   if (cfg.sort) {
-    out = out.toSorted(byDate(cfg.sortOrder === "asc" ? 1 : -1));
+    out = out.toSorted(byDateUndatedLast(cfg.sortOrder === "asc" ? 1 : -1));
   } else if (cfg.reverse) {
     out = out.toReversed();
   }
