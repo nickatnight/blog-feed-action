@@ -266,7 +266,7 @@ test('a failed pull does not print the token', async () => {
   git(r.work, ['checkout', '-q', '-b', 'not-on-the-remote']);
   const run = await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, env);
   assert.equal(run.code, 1);
-  assert.match(run.log, /git pull failed/);
+  assert.match(run.log, /git pull failed: .*couldn't find remote ref/);
   assert.deepEqual(tokenLeaks(run.log), []);
 });
 
@@ -280,9 +280,17 @@ test('a rejected push fails with the permissions hint and does not print the tok
   );
   const run = await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, env);
   assert.equal(run.code, 1);
-  assert.match(run.log, /git push failed/);
+  assert.match(run.log, /git push failed: .*permission denied/);
   assert.match(run.log, /contents: write/);
   assert.deepEqual(tokenLeaks(run.log), []);
+});
+
+test('an item_exec error fails the feed and prints its reason once', async () => {
+  const r = repo();
+  const run = await action(r, { feed_list: `${base}/rss`, item_exec: "throw new Error('boom')" });
+  assert.equal(run.code, 1);
+  assert.match(run.log, /failed: item_exec failed: boom/);
+  assert.doesNotMatch(run.log, /\(boom\)/);
 });
 
 test('a detached HEAD fails before committing and says to check out a branch', async () => {

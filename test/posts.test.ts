@@ -74,6 +74,14 @@ test('item_exec can edit or drop posts, and its errors are labelled', () => {
   });
 });
 
+test('item_exec sees the custom tags and the raw feed item', () => {
+  const cfg = config({
+    custom_tags: 'readTime/readTime/',
+    item_exec: 'post.title = `${customTags.readTime} ${item.guid}`',
+  });
+  assert.equal(toPost(item({ readTime: '5 min', guid: 'g1' }), cfg)?.title, '5 min g1');
+});
+
 test('comment filter matches stackexchange subdomains', () => {
   const comment = item({
     title: 'Comment by Nick on Q',
