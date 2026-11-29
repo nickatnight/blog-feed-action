@@ -1,5 +1,5 @@
 {
-  "name": "blog-feed-action",
+  "name": "rss-readme-action",
   "version": "0.1.0",
   "description": "GitHub Action: show your latest blog posts in your README",
   "private": true,

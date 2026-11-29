@@ -24,7 +24,7 @@ const ACTION_YML_DEFAULTS = {
   filter_comments: 'stackoverflow/Comment by $author/,stackexchange/Comment by $author/',
 };
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blog-feed-action-test-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-readme-action-test-'));
 const emptyConfig = path.join(root, 'gitconfig');
 // useConfigOnly: git must not guess an identity from the OS account (macOS does, GitHub runners cannot)
 const NO_GUESSED_IDENTITY = '[user]\n\tuseConfigOnly = true\n';
