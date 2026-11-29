@@ -36,13 +36,13 @@ const cleanEnv = {
 };
 const identity = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.com' };
 
-const routes = new Map([
+const routes = new Map<string, [number, string]>([
 	['/rss', [200, FEED]],
 	['/empty', [200, EMPTY_FEED]],
 	['/down', [503, '']],
-] as const);
+]);
 const server = http.createServer((req, res) => {
-	const [status, body] = routes.get(req.url as never) ?? [404, ''];
+	const [status, body] = routes.get(req.url ?? '') ?? [404, ''];
 	res.writeHead(status).end(body);
 });
 await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
