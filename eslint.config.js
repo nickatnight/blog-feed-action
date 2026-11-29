@@ -22,11 +22,6 @@ export default defineConfig(
     // item_exec is a documented input that runs the user's JS through new Function
     rules: { '@typescript-eslint/no-implied-eval': 'off' },
   },
-  {
-    files: ['src/render.ts'],
-    // custom tags hold whatever the feed or item_exec put there; renderItem stringifies them as is
-    rules: { '@typescript-eslint/no-base-to-string': 'off' },
-  },
   { files: ['**/*.js'], extends: [tseslint.configs.disableTypeChecked] },
   prettier,
   {

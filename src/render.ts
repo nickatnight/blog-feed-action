@@ -17,10 +17,13 @@ const renderCategories = (categories: string[], template: string) =>
     ? categories.join(', ')
     : categories.map((c) => template.replace(/\$category\b/g, () => c)).join('');
 
+// A custom tag holds any feed or item_exec value; an object prints as [object Object], as it always has
+const tagText = (value: unknown) => String(value);
+
 function renderItem(post: Post, index: number, cfg: Config): string {
   const vars: Record<string, string> = {};
   for (const tag of Object.keys(cfg.customTags))
-    vars[tag] = post[tag] == null ? '' : String(post[tag]);
+    vars[tag] = post[tag] == null ? '' : tagText(post[tag]);
   Object.assign(vars, {
     title: post.title,
     url: post.url,

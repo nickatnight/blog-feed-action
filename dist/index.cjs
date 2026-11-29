@@ -26919,10 +26919,11 @@ function hash(s) {
   return h >>> 0;
 }
 var renderCategories = (categories, template) => template === "default" ? categories.join(", ") : categories.map((c) => template.replace(/\$category\b/g, () => c)).join("");
+var tagText = (value) => String(value);
 function renderItem(post, index, cfg) {
   const vars = {};
   for (const tag of Object.keys(cfg.customTags))
-    vars[tag] = post[tag] == null ? "" : String(post[tag]);
+    vars[tag] = post[tag] == null ? "" : tagText(post[tag]);
   Object.assign(vars, {
     title: post.title,
     url: post.url,
