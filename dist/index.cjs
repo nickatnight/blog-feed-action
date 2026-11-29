@@ -26949,24 +26949,35 @@ function explainFeedError(err, cfg) {
   }
   return `${message}. ${hint}`;
 }
-function remote(cfg) {
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!cfg.token || !repo) return "origin";
-  const url = new URL(`${process.env.GITHUB_SERVER_URL ?? "https://github.com"}/${repo}.git`);
+async function remote(cfg) {
+  const origin = await git("remote", "get-url", "origin");
+  if (!cfg.token || !origin.startsWith("https://")) return "origin";
+  const url = new URL(origin);
   url.username = "x-access-token";
   url.password = cfg.token;
   return url.href;
 }
 async function pull(cfg) {
   const branch = await git("branch", "--show-current");
-  if (!branch) return;
-  await git("pull", "--rebase", "--autostash", remote(cfg), branch);
+  if (!branch) {
+    throw new Error(
+      "Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true."
+    );
+  }
+  await execFileAsync("git", ["pull", "--rebase", "--autostash", await remote(cfg), branch], {
+    env: { ...process.env, GIT_REFLOG_ACTION: "pull" }
+  });
 }
-async function push(cfg) {
+async function push(cfg, retry = true) {
   try {
-    await git("push", remote(cfg), "HEAD");
+    await git("push", await remote(cfg), "HEAD");
   } catch (err) {
     const stderr = String(err.stderr ?? "");
+    if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
+      info("Push rejected because the branch moved, pulling and pushing again.");
+      await pull(cfg);
+      return push(cfg, false);
+    }
     if (/403|permission|denied/i.test(stderr)) {
       error("Push rejected. Add this to your workflow:\n\npermissions:\n  contents: write");
     }

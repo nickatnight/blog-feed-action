@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 // Runs the committed bundle the way a workflow does: INPUT_* env vars, cwd in a checkout, a GITHUB_OUTPUT file.
 // CI runs `pnpm build` first, so this tests the code that ships.
@@ -35,6 +36,7 @@ const cleanEnv = {
 	NODE_V8_COVERAGE: '',
 	GIT_CONFIG_GLOBAL: emptyConfig,
 	GIT_CONFIG_NOSYSTEM: '1',
+	GIT_TERMINAL_PROMPT: '0', // a wrong remote URL fails instead of waiting for a password
 };
 const identity = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.com' };
 
@@ -80,6 +82,20 @@ function repo({ readme = README, date }: { readme?: string; date?: string } = {}
 const remoteReadme = (r: Repo) => git(r.remote, ['show', 'main:README.md']);
 const remoteLog = (r: Repo) => git(r.remote, ['log', '--format=%s', 'main']).trim().split('\n');
 const localReadme = (r: Repo) => fs.readFileSync(path.join(r.work, 'README.md'), 'utf8');
+const localLog = (r: Repo) => git(r.work, ['log', '--format=%s']).trim().split('\n');
+
+/** A second clone of the remote, for pushes that happen behind the action's back. */
+function otherClone(r: Repo): string {
+	const other = path.join(r.dir, 'other');
+	git(r.dir, ['clone', '-q', r.remote, other]);
+	return other;
+}
+
+const filesContaining = (dir: string, needle: string) =>
+	fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => {
+		const file = path.join(dir, f);
+		return fs.statSync(file).isFile() && fs.readFileSync(file, 'latin1').includes(needle);
+	});
 
 type Run = { code: number; log: string; results?: unknown };
 
@@ -129,4 +145,85 @@ test('keepalive: zero posts after 50 quiet days pushes one empty commit, then no
 	assert.equal(second.code, 0, second.log);
 	assert.deepEqual(remoteLog(r), [KEEPALIVE, 'init']);
 	assert.equal(remoteReadme(r), README);
+});
+
+test('pushes to the checked-out origin, not to GITHUB_REPOSITORY', async () => {
+	const r = repo();
+	// The workflow repo checked out a different repo (a profile README) with a PAT
+	const workflowRepo = path.join(r.dir, 'me', 'automation.git');
+	git(r.dir, ['init', '-q', '--bare', '-b', 'main', workflowRepo]);
+	const seed = path.join(r.dir, 'seed');
+	git(r.dir, ['init', '-q', '-b', 'main', seed]);
+	git(seed, ['commit', '-q', '--allow-empty', '-m', 'automation init']);
+	git(seed, ['push', '-q', workflowRepo, 'main']);
+
+	const run = await action(
+		r,
+		{ feed_list: `${base}/rss`, gh_token: 'fake-token' },
+		{ GITHUB_REPOSITORY: 'me/automation', GITHUB_SERVER_URL: pathToFileURL(r.dir).href },
+	);
+	assert.equal(run.code, 0, run.log);
+	assert.deepEqual(remoteLog(r), [COMMIT, 'init']);
+	assert.equal(remoteReadme(r), UPDATED);
+	assert.deepEqual(git(workflowRepo, ['log', '--format=%s', 'main']).trim().split('\n'), ['automation init']);
+});
+
+test('an https origin gets the token for pull and push, and the token is never written under .git', async () => {
+	const r = repo();
+	const token = 'fake-token-3f9a1c';
+	const host = 'git.example.test';
+	git(r.work, ['remote', 'set-url', 'origin', `https://${host}/me/me.git`]);
+	// Only the URL with the token injected is routed to the local bare repo, so a push without the token fails.
+	// The token sits in this file, outside .git.
+	const gitConfig = path.join(r.dir, 'gitconfig');
+	fs.writeFileSync(
+		gitConfig,
+		`[url "${pathToFileURL(r.remote).href}"]\n\tinsteadOf = https://x-access-token:${token}@${host}/me/me.git\n`,
+	);
+	// Remote and checkout have both moved on, so the pull has to rebase
+	const other = otherClone(r);
+	git(other, ['commit', '-q', '--allow-empty', '-m', 'pushed elsewhere']);
+	git(other, ['push', '-q', 'origin', 'main']);
+	git(r.work, ['commit', '-q', '--allow-empty', '-m', 'earlier step']);
+
+	const run = await action(
+		r,
+		{ feed_list: `${base}/rss`, gh_token: token },
+		{ GIT_CONFIG_GLOBAL: gitConfig, GITHUB_REPOSITORY: 'me/me', GITHUB_SERVER_URL: `https://${host}` },
+	);
+	assert.equal(run.code, 0, run.log);
+	assert.deepEqual(remoteLog(r), [COMMIT, 'earlier step', 'pushed elsewhere', 'init']);
+	assert.deepEqual(filesContaining(path.join(r.work, '.git'), token), []);
+});
+
+test('a detached HEAD fails before committing and says to check out a branch', async () => {
+	const r = repo();
+	git(r.work, ['checkout', '-q', '--detach']);
+	const run = await action(r, { feed_list: `${base}/rss` });
+	assert.equal(run.code, 1);
+	assert.match(run.log, /detached HEAD.*check out a branch/i);
+	assert.deepEqual(localLog(r), ['init']);
+	assert.deepEqual(remoteLog(r), ['init']);
+});
+
+test('a push that loses a race is rebased onto the new remote commit and pushed once more', async () => {
+	const r = repo();
+	const other = otherClone(r);
+	const once = path.join(r.dir, 'raced');
+	// Right after the action commits, someone else pushes to main
+	fs.writeFileSync(
+		path.join(r.work, '.git', 'hooks', 'post-commit'),
+		`#!/bin/sh
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+[ -e '${once}' ] && exit 0
+touch '${once}'
+git -C '${other}' -c user.name=Other -c user.email=o@example.com commit -q --allow-empty -m 'concurrent push'
+git -C '${other}' push -q origin main
+`,
+		{ mode: 0o755 },
+	);
+	const run = await action(r, { feed_list: `${base}/rss` });
+	assert.equal(run.code, 0, run.log);
+	assert.deepEqual(remoteLog(r), [COMMIT, 'concurrent push', 'init']);
+	assert.equal(remoteReadme(r), UPDATED);
 });
