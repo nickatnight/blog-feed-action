@@ -26555,6 +26555,16 @@ function readConfig(getInput2, env = process.env) {
   };
 }
 
+// src/item-exec.ts
+function runItemExec(code, post, customTags, item) {
+  try {
+    const itemExec = new Function("post", "customTags", "item", `${code};return post;`);
+    return itemExec(post, customTags, item);
+  } catch (err) {
+    throw new Error(`item_exec failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 // src/posts.ts
 var DAY_MS = 24 * 60 * 60 * 1e3;
 var COMMENT_HOSTS = {
@@ -26638,17 +26648,7 @@ function toPost(item, cfg) {
   const date = dateOf(item);
   if (date) post.date = date;
   if (cfg.itemExec) {
-    try {
-      const itemExec = new Function(
-        "post",
-        "customTags",
-        "item",
-        `${cfg.itemExec};return post;`
-      );
-      post = itemExec(post, customTags, item);
-    } catch (err) {
-      throw new Error(`item_exec failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    post = runItemExec(cfg.itemExec, post, customTags, item);
     if (!post) return null;
   }
   post.url = markdownLinkUrl(String(post.url ?? ""));

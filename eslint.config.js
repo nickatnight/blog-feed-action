@@ -18,7 +18,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/posts.ts'],
+    files: ['src/item-exec.ts'],
     // item_exec is a documented input that runs the user's JS through new Function
     rules: { '@typescript-eslint/no-implied-eval': 'off' },
   },

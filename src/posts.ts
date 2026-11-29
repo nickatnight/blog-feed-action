@@ -1,6 +1,7 @@
 import * as core from '@actions/core';
 import type Parser from 'rss-parser';
 import type { Config } from './config.ts';
+import { runItemExec } from './item-exec.ts';
 
 export type FeedItem = Parser.Item & { author?: string; [field: string]: unknown };
 
@@ -122,17 +123,7 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
   if (date) post.date = date;
 
   if (cfg.itemExec) {
-    try {
-      const itemExec = new Function(
-        'post',
-        'customTags',
-        'item',
-        `${cfg.itemExec};return post;`,
-      ) as (post: Post, customTags: Record<string, unknown>, item: FeedItem) => Post | null;
-      post = itemExec(post, customTags, item);
-    } catch (err) {
-      throw new Error(`item_exec failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    post = runItemExec(cfg.itemExec, post, customTags, item);
 
     if (!post) return null;
   }
