@@ -17,12 +17,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # Before the tests: test/action.test.ts runs dist/index.cjs
+      - run: pnpm build
       - run: pnpm coverage
       - uses: codecov/codecov-action@v5
         with:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
-      - run: pnpm build
       # The action runs dist/ straight from the repo, so a stale bundle ships stale code
       - name: dist is up to date
         run: git diff --exit-code dist || (echo "::error::Run pnpm build and commit dist/"; exit 1)
