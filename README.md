@@ -48,7 +48,7 @@ Every input, with its default, is listed in [`action.yml`](action.yml).
 
 ## What happens on each run
 
-- **A feed fails.** If any feed in `feed_list` fails to download or parse, the job fails and no README is changed, committed or pushed. No keepalive commit is made either. blog-post-workflow instead writes the posts from the feeds that worked; [ADR-001](docs/decisions/ADR-001-failed-feed-leaves-readme-untouched.md) explains why this action does not. With `output_only`, the `results` output still holds the posts from the feeds that worked.
+- **A feed fails.** If any feed in `feed_list` fails to download or parse, the job fails and no README is changed, committed or pushed. No keepalive commit is made either. blog-post-workflow instead writes the posts from the feeds that worked, so a feed that is down for one run drops its posts from the README and brings them back in a second commit the next run. With `output_only`, the `results` output still holds the posts from the feeds that worked.
 - **Several files.** With more than one `readme_path`, every file is rendered before any is written. If one is missing or has no markers, the job fails and none is changed.
 - **Pushing.** The action pulls with `--rebase` before writing and pushes to the checked-out repo's `origin`, not to the repo that runs the workflow. If someone pushes to the branch in the meantime, it pulls again and pushes once more.
 - **The token.** `gh_token` is used only when `origin` is an `https` URL on the GitHub server (`GITHUB_SERVER_URL`, `github.com` by default). For an ssh origin, a mirror or any other host, the token is not sent and git uses the credentials `origin` already has.
