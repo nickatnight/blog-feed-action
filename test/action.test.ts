@@ -131,10 +131,9 @@ function action(
 ): Promise<Run> {
   const output = path.join(r.dir, 'github_output');
   fs.writeFileSync(output, '');
-  const vars = Object.entries({ ...ACTION_YML_DEFAULTS, ...inputs }).map(([k, v]) => [
-    `INPUT_${k.toUpperCase()}`,
-    v,
-  ]);
+  const vars = Object.entries({ ...ACTION_YML_DEFAULTS, ...inputs }).map(
+    ([k, v]) => [`INPUT_${k.toUpperCase()}`, v] as const,
+  );
   const childEnv = {
     ...cleanEnv,
     TMPDIR: r.dir,

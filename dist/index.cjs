@@ -26639,13 +26639,15 @@ function toPost(item, cfg) {
   if (date) post.date = date;
   if (cfg.itemExec) {
     try {
-      post = new Function("post", "customTags", "item", `${cfg.itemExec};return post;`)(
-        post,
-        customTags,
-        item
+      const itemExec = new Function(
+        "post",
+        "customTags",
+        "item",
+        `${cfg.itemExec};return post;`
       );
+      post = itemExec(post, customTags, item);
     } catch (err) {
-      throw new Error(`item_exec failed: ${err instanceof Error ? err.message : err}`);
+      throw new Error(`item_exec failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (!post) return null;
   }
@@ -27000,7 +27002,7 @@ function explainFeedError(err, cfg) {
   }
   return `${message}. ${hint}`;
 }
-var stderrOf = (err) => String(err.stderr ?? "");
+var stderrOf = (err) => err.stderr ?? "";
 async function remote(cfg) {
   const origin = await git("remote", "get-url", "origin");
   const url = URL.canParse(origin) ? new URL(origin) : void 0;

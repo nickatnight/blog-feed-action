@@ -123,13 +123,15 @@ export function toPost(item: FeedItem, cfg: Config): Post | null {
 
   if (cfg.itemExec) {
     try {
-      post = new Function('post', 'customTags', 'item', `${cfg.itemExec};return post;`)(
-        post,
-        customTags,
-        item,
-      );
+      const itemExec = new Function(
+        'post',
+        'customTags',
+        'item',
+        `${cfg.itemExec};return post;`,
+      ) as (post: Post, customTags: Record<string, unknown>, item: FeedItem) => Post | null;
+      post = itemExec(post, customTags, item);
     } catch (err) {
-      throw new Error(`item_exec failed: ${err instanceof Error ? err.message : err}`);
+      throw new Error(`item_exec failed: ${err instanceof Error ? err.message : String(err)}`);
     }
 
     if (!post) return null;

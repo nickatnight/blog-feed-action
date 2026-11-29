@@ -57,7 +57,7 @@ function explainFeedError(err: unknown, cfg: Config): string {
   return `${message}. ${hint}`;
 }
 
-const stderrOf = (err: unknown) => String((err as { stderr?: unknown }).stderr ?? '');
+const stderrOf = (err: unknown) => (err as { stderr?: string }).stderr ?? '';
 
 async function remote(cfg: Config): Promise<string> {
   const origin = await git('remote', 'get-url', 'origin');
