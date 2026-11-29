@@ -4,7 +4,7 @@ description: 'Show your latest blog posts (or any RSS/Atom feed) in your README.
 
 inputs:
   feed_list:
-    description: 'Comma separated list of RSS/Atom feed URLs'
+    description: 'Comma separated list of RSS/Atom feed URLs. If any feed fails, the job fails and no README is changed or committed'
     required: true
   feed_names:
     description: 'Comma separated feed names, by position, for $feedName in the template'
@@ -61,7 +61,7 @@ inputs:
     description: 'Truncate descriptions to this many characters'
     default: ''
   item_exec:
-    description: 'JavaScript run per post with `post`, `customTags` and `item` in scope. Set post = null to drop it'
+    description: 'JavaScript run per post with `post`, `customTags` and `item` in scope. Set post = null to drop it. `require` is not defined; use process.getBuiltinModule(''fs'') for Node built-ins'
     default: ''
   disable_html_encoding:
     description: 'Do not HTML-encode post fields'
@@ -88,7 +88,7 @@ inputs:
     description: 'Seconds between retries'
     default: '1'
   output_only:
-    description: 'Do not touch the README. Set the `results` output instead'
+    description: 'Do not touch the README. Set the `results` output instead, and write the same JSON to blog_post_workflow_output.json in the runner temp directory (os.tmpdir(), /tmp on Linux)'
     default: 'false'
   skip_commit:
     description: 'Update the files but do not commit or push'

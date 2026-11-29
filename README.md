@@ -72,9 +72,9 @@ Post text is inserted as-is, so a title that contains `$url` or `$&` stays exact
 
 ```sh
 pnpm install
-pnpm test         # node:test, runs the TypeScript directly
-pnpm typecheck
 pnpm build        # bundles to dist/index.cjs; commit it
+pnpm test         # node:test, runs the TypeScript directly; test/action.test.ts runs dist/, so build first
+pnpm typecheck
 ```
 
 Releases: commit the built `dist/`, tag `vX.Y.Z`, and move the `v1` tag to it.

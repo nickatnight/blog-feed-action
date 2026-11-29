@@ -26,4 +26,5 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
       # The action runs dist/ straight from the repo, so a stale bundle ships stale code
       - name: dist is up to date
-        run: git diff --exit-code dist || (echo "::error::Run pnpm build and commit dist/"; exit 1)
+        # status, not diff: a new untracked file in dist/ is out of date too
+        run: test -z "$(git status --porcelain dist)" || (git status --porcelain dist; echo "::error::Run pnpm build and commit dist/"; exit 1)
