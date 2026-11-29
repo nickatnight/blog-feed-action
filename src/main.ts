@@ -59,7 +59,8 @@ function explainFeedError(err: unknown, cfg: Config): string {
 
 const stderrOf = (err: unknown) => (err as { stderr?: string }).stderr ?? '';
 
-// Holds git's stderr only, never the caught error or its message: those start with the command line, token URL included
+// Holds git's stderr only, never the caught error or its message:
+// those start with the command line, token URL included
 class GitError extends Error {}
 
 async function remote(cfg: Config): Promise<string> {
