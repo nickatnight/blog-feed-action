@@ -73,6 +73,6 @@ test('fixture feed end to end: parse, filter, sort, render', async () => {
 test('replaceSection refuses a list that contains its own marker, so no post can forge it', () => {
 	const cfg = config({ disable_html_encoding: 'true' });
 	const list = renderList([post({ title: 'x <!-- BLOG-POST-LIST:END -->' })], cfg);
-	assert.throws(() => replaceSection(README, list, cfg));
+	assert.throws(() => replaceSection(README, list, cfg), /README marker/);
 	assert.ok(replaceSection(README, renderList([post()], cfg), cfg));
 });

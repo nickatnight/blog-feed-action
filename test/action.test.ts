@@ -165,10 +165,16 @@ test('pushes to the checked-out origin, not to GITHUB_REPOSITORY', async () => {
 	git(seed, ['commit', '-q', '--allow-empty', '-m', 'automation init']);
 	git(seed, ['push', '-q', workflowRepo, 'main']);
 
+	const env = routeOrigin(r, `${SERVER}/me/me.git`, withToken(`${SERVER}/me/me.git`));
+	// GITHUB_REPOSITORY's token URL is routed too, so a push there would succeed and show up below
+	fs.appendFileSync(
+		env.GIT_CONFIG_GLOBAL,
+		`[url "${pathToFileURL(workflowRepo).href}"]\n\tinsteadOf = ${withToken(`${SERVER}/me/automation.git`)}\n`,
+	);
 	const run = await action(
 		r,
-		{ feed_list: `${base}/rss`, gh_token: 'fake-token' },
-		{ GITHUB_REPOSITORY: 'me/automation', GITHUB_SERVER_URL: pathToFileURL(r.dir).href },
+		{ feed_list: `${base}/rss`, gh_token: TOKEN },
+		{ ...env, GITHUB_REPOSITORY: 'me/automation' },
 	);
 	assert.equal(run.code, 0, run.log);
 	assert.deepEqual(remoteLog(r), [COMMIT, 'init']);
@@ -195,8 +201,8 @@ async function gitTraceWithToken(origin: string): Promise<string> {
 	const r = repo();
 	git(r.work, ['remote', 'set-url', 'origin', origin]);
 	const trace = path.join(r.dir, 'git-trace');
-	// GIT_SSH_COMMAND=false: an ssh origin fails at once instead of trying the network
-	const env = { GITHUB_SERVER_URL: SERVER, GIT_TRACE: trace, GIT_SSH_COMMAND: 'false' };
+	// GIT_ALLOW_PROTOCOL=file: git refuses https, http and ssh before any DNS lookup; the trace still has the argv
+	const env = { GITHUB_SERVER_URL: SERVER, GIT_TRACE: trace, GIT_ALLOW_PROTOCOL: 'file' };
 	await action(r, { feed_list: `${base}/rss`, gh_token: TOKEN }, env);
 	return fs.readFileSync(trace, 'utf8');
 }
