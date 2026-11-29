@@ -150,3 +150,10 @@ test('remove_duplicates keeps the newest copy, whatever the order', () => {
 		assert.deepEqual(kept?.date, new Date('2026-01-03'), JSON.stringify(order));
 	}
 });
+
+test('undated posts go last in feed order, whichever way dated posts sort', () => {
+	const posts = [post('undated-1'), post('new', '2026-06-01'), post('undated-2'), post('old', '2026-01-01')];
+	const titles = (cfg = {}) => selectPosts(posts, config(cfg)).map((p) => p.title);
+	assert.deepEqual(titles(), ['new', 'old', 'undated-1', 'undated-2']);
+	assert.deepEqual(titles({ sort_order: 'asc' }), ['old', 'new', 'undated-1', 'undated-2']);
+});
