@@ -26992,11 +26992,12 @@ async function remote(cfg) {
   return url.href;
 }
 var currentBranch = () => git("branch", "--show-current");
+var asCommitter = (cfg) => ["-c", `user.name=${cfg.committerName}`, "-c", `user.email=${cfg.committerEmail}`];
 async function pull(cfg) {
   const branch = await currentBranch();
   if (!branch) return;
   try {
-    await execFileAsync("git", ["pull", "--rebase", "--autostash", await remote(cfg), branch], {
+    await execFileAsync("git", [...asCommitter(cfg), "pull", "--rebase", "--autostash", await remote(cfg), branch], {
       env: { ...process.env, GIT_REFLOG_ACTION: "pull" }
     });
   } catch (err) {
@@ -27026,16 +27027,7 @@ async function commit(cfg, files, message) {
     );
   }
   if (files.length) await git("add", "--", ...files);
-  await git(
-    "-c",
-    `user.name=${cfg.committerName}`,
-    "-c",
-    `user.email=${cfg.committerEmail}`,
-    "commit",
-    ...files.length ? [] : ["--allow-empty"],
-    "-m",
-    message
-  );
+  await git(...asCommitter(cfg), "commit", ...files.length ? [] : ["--allow-empty"], "-m", message);
   await push(cfg);
 }
 async function keepAlive(cfg) {

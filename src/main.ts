@@ -66,13 +66,16 @@ async function remote(cfg: Config): Promise<string> {
 
 const currentBranch = () => git('branch', '--show-current'); // '' on a detached HEAD
 
+// Runners have no git identity, and a rebasing pull rewrites commits too, so pull needs it as much as commit
+const asCommitter = (cfg: Config) => ['-c', `user.name=${cfg.committerName}`, '-c', `user.email=${cfg.committerEmail}`];
+
 async function pull(cfg: Config): Promise<void> {
 	const branch = await currentBranch();
 	if (!branch) return; // nothing to rebase onto; commit() refuses to commit on a detached HEAD
 	// --autostash: an earlier step (e.g. another instance with skip_commit) may have left the README edited.
 	// GIT_REFLOG_ACTION: git pull otherwise writes its argv, token URL included, to .git/logs.
 	try {
-		await execFileAsync('git', ['pull', '--rebase', '--autostash', await remote(cfg), branch], {
+		await execFileAsync('git', [...asCommitter(cfg), 'pull', '--rebase', '--autostash', await remote(cfg), branch], {
 			env: { ...process.env, GIT_REFLOG_ACTION: 'pull' },
 		});
 	} catch (err) {
@@ -105,16 +108,7 @@ async function commit(cfg: Config, files: string[], message: string): Promise<vo
 		);
 	}
 	if (files.length) await git('add', '--', ...files);
-	await git(
-		'-c',
-		`user.name=${cfg.committerName}`,
-		'-c',
-		`user.email=${cfg.committerEmail}`,
-		'commit',
-		...(files.length ? [] : ['--allow-empty']),
-		'-m',
-		message,
-	);
+	await git(...asCommitter(cfg), 'commit', ...(files.length ? [] : ['--allow-empty']), '-m', message);
 	await push(cfg);
 }
 

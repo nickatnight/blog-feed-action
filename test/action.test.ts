@@ -25,7 +25,9 @@ const ACTION_YML_DEFAULTS = {
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blog-feed-action-test-'));
 const emptyConfig = path.join(root, 'gitconfig');
-fs.writeFileSync(emptyConfig, '');
+// useConfigOnly: git must not guess an identity from the OS account (macOS does, GitHub runners cannot)
+const NO_GUESSED_IDENTITY = '[user]\n\tuseConfigOnly = true\n';
+fs.writeFileSync(emptyConfig, NO_GUESSED_IDENTITY);
 const cleanEnv = {
 	...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(INPUT_|GITHUB_|RUNNER_|GIT_)/.test(k))),
 	// Empty, not absent (node re-adds an absent one): coverage of the 1 MB bundle would swamp the src/ report
@@ -100,7 +102,7 @@ const tokenLeaks = (log: string) => log.split('\n').filter((l) => l.includes(TOK
 function routeOrigin(r: Repo, origin: string, routed: string): Record<string, string> {
 	git(r.work, ['remote', 'set-url', 'origin', origin]);
 	const route = path.join(r.dir, 'gitconfig');
-	fs.writeFileSync(route, `[url "${pathToFileURL(r.remote).href}"]\n\tinsteadOf = ${routed}\n`);
+	fs.writeFileSync(route, `${NO_GUESSED_IDENTITY}[url "${pathToFileURL(r.remote).href}"]\n\tinsteadOf = ${routed}\n`);
 	return { GIT_CONFIG_GLOBAL: route, GITHUB_SERVER_URL: SERVER };
 }
 
