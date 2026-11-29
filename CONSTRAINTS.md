@@ -1,6 +1,6 @@
 # Constraints
 
-Last reviewed: 2026-11-28 (draft from defaults, emgee job 001)
+Last reviewed: 2026-11-29 (emgee job 002: Lint and Format rows, TypeScript alias exception)
 
 ## Floor (always enforced)
 
@@ -31,4 +31,4 @@ Last reviewed: 2026-11-28 (draft from defaults, emgee job 001)
 
 ## Exceptions
 
-None.
+- 2026-11-29, `typescript` resolves to `@typescript/typescript6` (the TypeScript 6 API), and `tsc` comes from `@typescript/native` (TypeScript 7). typescript-eslint supports the TypeScript API only below 6.1, and TypeScript 7.0 has no JavaScript API. `pnpm typecheck` still runs TypeScript 7. Remove both aliases when typescript-eslint supports the TypeScript 7.1 API (typescript-eslint#10940).
