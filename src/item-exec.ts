@@ -11,9 +11,7 @@ export function runItemExec(
 ): Post | null {
   try {
     const itemExec = new Function('post', 'customTags', 'item', `${code};return post;`) as (
-      post: Post,
-      customTags: Record<string, unknown>,
-      item: FeedItem,
+      ...args: unknown[]
     ) => Post | null;
     return itemExec(post, customTags, item);
   } catch (err) {
