@@ -60,13 +60,17 @@ async function remote(cfg: Config): Promise<string> {
 	return url.href;
 }
 
-async function pull(cfg: Config): Promise<void> {
+async function currentBranchOrThrow(): Promise<string> {
 	const branch = await git('branch', '--show-current');
 	if (!branch) {
 		throw new Error(
 			'Detached HEAD: no branch to push to. Check out a branch (actions/checkout with `ref: <branch>`, not a pull_request or tag event) or set skip_commit: true.',
 		);
 	}
+	return branch;
+}
+
+async function pull(cfg: Config, branch: string): Promise<void> {
 	// GIT_REFLOG_ACTION: git pull otherwise writes its argv, token URL included, to .git/logs.
 	await execFileAsync('git', ['pull', '--rebase', '--autostash', await remote(cfg), branch], {
 		env: { ...process.env, GIT_REFLOG_ACTION: 'pull' },
@@ -80,7 +84,7 @@ async function push(cfg: Config, retry = true): Promise<void> {
 		const stderr = String((err as { stderr?: unknown }).stderr ?? '');
 		if (retry && /\((fetch first|non-fast-forward)\)/.test(stderr)) {
 			core.info('Push rejected because the branch moved, pulling and pushing again.');
-			await pull(cfg);
+			await pull(cfg, await currentBranchOrThrow());
 			return push(cfg, false);
 		}
 		if (/403|permission|denied/i.test(stderr)) {
@@ -115,6 +119,15 @@ async function keepAlive(cfg: Config): Promise<void> {
 	await commit(cfg, [], cfg.dummyCommitMessage);
 }
 
+function renderEveryReadmeOrThrow(list: string, cfg: Config): { file: string; after: string }[] {
+	return cfg.readmePaths
+		.map((file) => {
+			const before = fs.readFileSync(file, 'utf8');
+			return { file, before, after: replaceSection(before, list, cfg) };
+		})
+		.filter((u) => u.after !== u.before);
+}
+
 export async function run(): Promise<void> {
 	const cfg = readConfig((name) => core.getInput(name));
 	if (cfg.token) core.setSecret(cfg.token);
@@ -135,8 +148,8 @@ export async function run(): Promise<void> {
 			core.error(`${cfg.feeds[i]} failed: ${explainFeedError(result.reason, cfg)}`);
 		}
 	});
-	const failed = results.some((r) => r.status === 'rejected');
-	if (failed) core.setFailed('One or more feeds failed, see errors above.');
+	const anyFeedFailed = results.some((r) => r.status === 'rejected');
+	if (anyFeedFailed) core.setFailed('One or more feeds failed, see errors above.');
 
 	const posts = selectPosts(all, cfg);
 
@@ -148,25 +161,19 @@ export async function run(): Promise<void> {
 		return;
 	}
 
-	if (failed) {
-		core.info('README not updated because a feed failed.');
+	if (anyFeedFailed) {
+		core.info('A feed failed, so no README is updated or committed.');
 		return;
 	}
 
-	if (!cfg.skipCommit) await pull(cfg);
+	if (!cfg.skipCommit) await pull(cfg, await currentBranchOrThrow());
 
 	let changed: string[] = [];
 	if (posts.length === 0) {
 		// Still fall through to keepalive: a quiet blog is exactly when the schedule needs it
 		core.info('0 posts fetched, leaving the README alone.');
 	} else {
-		const list = renderList(posts, cfg);
-		const updates = cfg.readmePaths
-			.map((file) => {
-				const before = fs.readFileSync(file, 'utf8');
-				return { file, before, after: replaceSection(before, list, cfg) };
-			})
-			.filter((u) => u.after !== u.before);
+		const updates = renderEveryReadmeOrThrow(renderList(posts, cfg), cfg);
 		for (const { file, after } of updates) {
 			fs.writeFileSync(file, after);
 			core.info(`Updated ${file}`);
