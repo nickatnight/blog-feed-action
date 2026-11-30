@@ -38,7 +38,7 @@ jobs:
   update-readme:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: nickatnight/rss-readme-action@v1
         with:
           feed_list: 'https://example.com/rss.xml'
@@ -93,8 +93,6 @@ pnpm format:check # what CI runs; fails on any unformatted file
 
 `package.json` installs TypeScript twice on purpose. `@typescript/native` is TypeScript 7 and provides `tsc` for `pnpm typecheck`. `typescript` is an alias for `@typescript/typescript6`, the TypeScript 6 API, and only typescript-eslint loads it. typescript-eslint does not support TypeScript 7, and TypeScript 7 has no JavaScript API. Do not change `typescript` back to `^7`, or `pnpm lint` fails with `typescript-eslint does not support TS 7.0`. Remove both aliases once typescript-eslint supports the TypeScript 7.1 API ([typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940)).
 
+CI pins every action to a full commit SHA with its release in a trailing comment (`uses: actions/checkout@<sha> # v7.0.1`), so a moved tag cannot change what runs. Dependabot opens a weekly PR that bumps the SHA and the comment together. Pin any action you add the same way. `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha` prints the SHA. CI does not yet reject a tag ref, so review catches it.
+
 Releases: commit the built `dist/`, tag `vX.Y.Z`, and move the `v1` tag to it.
-
-## License
-
-MIT
