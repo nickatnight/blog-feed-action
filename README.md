@@ -96,7 +96,3 @@ pnpm format:check # what CI runs; fails on any unformatted file
 CI pins every action to a full commit SHA with its release in a trailing comment (`uses: actions/checkout@<sha> # v7.0.1`), so a moved tag cannot change what runs. Dependabot opens a weekly PR that bumps the SHA and the comment together. Pin any action you add the same way. `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha` prints the SHA. CI does not yet reject a tag ref, so review catches it.
 
 Releases: commit the built `dist/`, tag `vX.Y.Z`, and move the `v1` tag to it.
-
-## License
-
-MIT
